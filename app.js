@@ -1,0 +1,127 @@
+const $=s=>document.querySelector(s),cap=s=>s[0].toUpperCase()+s.slice(1),rnd=()=>Math.random()-.5,ri=n=>~~(Math.random()*n);
+const P={I:{p:"I",s3:0,po:"my",w:["yourself"]},you:{p:"you",s3:0,po:"your",w:["your friend (talk to them)"]},he:{p:"he",s3:1,po:"his",w:["a boy"]},she:{p:"she",s3:1,po:"her",w:["a girl"]},we:{p:"we",s3:0,po:"our",w:["you and your friends"]},they:{p:"they",s3:0,po:"their",w:["a group of people"]}};
+const LEX0=[["work","worked","works","here"],["live","lived","lives","in London"],["play","played","plays","football"],["read","read","reads","books"],["speak","spoke","speaks","English"],["cook","cooked","cooks","dinner"]].map(a=>({b:a[0],p:a[1],s:a[2],x:a[3],own:0}));
+const TN=["Past","Present","Future"],MK=["yesterday","every day","tomorrow"],TY=["Say","Deny","Ask"],TR=["＋ Утверждение","− Отрицание","? Вопрос"],SN={S:"подлежащее",A:"вспомогательный",V:"глагол",X:"остальное"};
+const IRR={go:["went","goes"],have:["had","has"],do:["did","does"],see:["saw","sees"],eat:["ate","eats"],drink:["drank","drinks"],write:["wrote","writes"],take:["took","takes"],make:["made","makes"],buy:["bought","buys"],come:["came","comes"],give:["gave","gives"],know:["knew","knows"],get:["got","gets"],run:["ran","runs"],sit:["sat","sits"],sleep:["slept","sleeps"],swim:["swam","swims"],drive:["drove","drives"],meet:["met","meets"],say:["said","says"],tell:["told","tells"],think:["thought","thinks"],bring:["brought","brings"],speak:["spoke","speaks"],read:["read","reads"]};
+function forms(b){if(IRR[b])return{p:IRR[b][0],s:IRR[b][1],known:1};
+ return{s:/(s|sh|ch|x|z|o)$/.test(b)?b+"es":/[^aeiou]y$/.test(b)?b.slice(0,-1)+"ies":b+"s",p:/e$/.test(b)?b+"d":/[^aeiou]y$/.test(b)?b.slice(0,-1)+"ied":b+"ed",known:0}}
+const xs=(L,k)=>L.x.replace(/\{p\}/g,P[k].po);
+function build(t,y,k,L){const per=P[k],s=["S",per.p],b=["V",L.b];let r;
+ if(t==0)r=[[s,["V",L.p]],[s,["A","didn't"],b],[["A","Did"],s,b]][y];
+ if(t==1)r=[[s,["V",per.s3?L.s:L.b]],[s,["A",per.s3?"doesn't":"don't"],b],[["A",per.s3?"Does":"Do"],s,b]][y];
+ if(t==2)r=[[s,["A","will"],b],[s,["A","won't"],b],[["A","Will"],s,b]][y];
+ return r.concat([["X",xs(L,k)]]).filter(a=>a[1]).map(a=>({t:a[0],w:a[1]}))}
+const norm=s=>s.toLowerCase().replace(/[’`]/g,"'").replace(/\b(i|you|he|she|we|they)'ll\b/g,"$1 will").replace(/[.!?,]/g,"").replace(/\b(do|does|did) not\b/g,"$1n't").replace(/\bwill not\b/g,"won't").replace(/\s+/g," ").trim();
+const toks=s=>norm(s).split(" ").filter(Boolean);
+function diff(sx,v){const u=toks(v),marks=[],bad=[];let p=0;
+ sx.forEach(s=>{const n=toks(s.w).length,g=u.slice(p,p+n).join(" ");p+=n;const o=g==norm(s.w);marks.push(o?"good":"err");if(!o)bad.push(SN[s.t])});
+ if(p<u.length&&!bad.length)bad.push("лишние слова");
+ return{marks,bad,same:bad.length&&[...u].sort().join()==toks(sx.map(s=>s.w).join(" ")).sort().join()}}
+function init(){const all=[];for(let t=0;t<3;t++)for(let y=0;y<3;y++)Object.keys(P).forEach(k=>{if(y!==2||k!=="I")for(let lx=0;lx<LEX0.length;lx++)all.push([t,y,k,lx])});for(let i=all.length-1;i>0;i--){const j=ri(i+1);[all[i],all[j]]=[all[j],all[i]];}
+ return{table:true,lex:LEX0,names:{he:["Tom","Sasha"],she:["Sara","Susan"]},alt:{},cards:all.slice(0,100).map((c,i)=>{let[t,y,k,lx]=c;return{t,y,k,lx,s:i<50?"a":"r",e:0}})}}
+let D=null;try{D=JSON.parse(localStorage.getItem("pf4"))}catch(e){}
+if(!D||!D.cards)D=init();
+if(D.cards.filter(c=>!D.lex[c.lx]?.own).length<100){const seen=new Set(D.cards.map(c=>[c.k,c.lx,c.t,c.y].join("|")));for(const c of init().cards){if(D.cards.filter(x=>!D.lex[x.lx]?.own).length>=100)break;const k=[c.k,c.lx,c.t,c.y].join("|");if(!seen.has(k)){c.s="r";D.cards.push(c);seen.add(k)}}}
+const save=()=>{try{localStorage.setItem("pf4",JSON.stringify(D))}catch(e){}};
+const Lx=c=>D.lex[c.lx],sl=c=>build(c.t,c.y,c.k,Lx(c)),full=c=>sl(c).map(s=>s.w).join(" "),sent=c=>cap(full(c))+(c.y==2?"?":"."),key=c=>[c.k,c.lx,c.t,c.y].join("|");
+const lessonCards=()=>D.cards.filter(c=>!Lx(c).own);
+const stats=()=>{const a=lessonCards(),f=s=>a.filter(c=>c.s==s).length;return{l:f("l"),a:f("a"),r:f("r"),n:a.length}};
+const who=k=>{const a=P[k].w.concat(D.names[k]||[]);return a[ri(a.length)]};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
+const chips=(sx,marks)=>`<div class="chips">${sx.map((s,i)=>`<div class="chip ${marks?marks[i]:s.t}" ${marks?"":`data-t="${esc(sx.map(x=>x.w).join(" "))}" onclick="speak(this.dataset.t)"`}>${marks&&marks[i]=="err"?"?":esc(s.w)}<small>${SN[s.t]}</small></div>`).join("")}</div>`;
+let S=null,rec=null,ron=false;
+const NAV=[["home","📚","Уроки"],["words","✍️","Слова"],["exam","🎯","Экзамен"],["stats_","📊","Итоги"]];
+function view(h,d,tab){stopRec();if(!d)cancelAudio();$("#app").className=d?"d":"";$("#app").innerHTML=h;$("#prog").style.display=d?"block":"none";
+ const n=$("#nav");n.style.display=d?"none":"flex";n.innerHTML=NAV.map(x=>`<button class="${x[0]==tab?"on":""}" onclick="${x[0]}()"><span>${x[1]}</span>${x[2]}</button>`).join("");scrollTo(0,0)}
+function home(){if(S?.hf||S?.paused)hfStop(1);cancelAudio();const x=stats(),pc=Math.round(x.l/x.n*100);
+ view(`<h1>SpeakFlow</h1><p class="sub">Говори по схеме: время × тип предложения. Фразы без ошибок уходят, новые подтягиваются из запаса.</p><div class="row" style="margin-bottom:12px"><button class="btn g" onclick="installApp()">Установить приложение</button><button class="btn g" onclick="audioSettings()">Настройки аудио</button></div>
+ <button class="card ls" onclick="lesson()"><span class="tag">Урок 1</span><h2>Simple tenses</h2><div class="bar"><i style="width:${pc}%;background:var(--ok)"></i></div><span class="mk">выучено ${x.l} из ${x.n} · ${pc>=90?"освоен 🎉":"цель 90%"}</span></button>
+ ${["Continuous (вопрос «что ты делаешь сейчас»)","Perfect","Modal verbs"].map((n,i)=>`<div class="card ls off"><span class="tag">Урок ${i+2}</span><h2>${n}</h2><span class="mk">В разработке</span></div>`).join("")}`,0,"home")}
+function lesson(){const x=stats(),pc=Math.round(x.l/x.n*100),all=x.a+x.r==0;
+ view(`<div class="top"><button class="back" onclick="home()">‹</button><span class="tag">Урок 1 · Simple tenses</span></div>
+ <div class="card"><div class="big">${pc}%</div><div class="bar"><i style="width:${x.l/x.n*100}%;background:var(--ok)"></i><i style="width:${x.a/x.n*100}%;background:var(--acc)"></i></div>
+ <div class="stat"><span>✓ выучено <b>${x.l}</b></span><span>в наборе <b>${x.a}</b></span><span>запас <b>${x.r}</b></span></div>
+ <p class="sub" style="margin:12px 0 0">${pc>=90?"Тема освоена 🎉 (≥90%).":"Освоена при ≥90% выученных."} Без единой ошибки: карточка уходит, на её место приходит случайная из запаса. Твои слова подмешиваются сами.</p></div>
+ <button class="btn" onclick="${all?"resetL()":"startS('lesson')"}">${all?"Начать урок заново":"Начать сессию"}</button>
+ <button class="btn g" style="margin-top:10px" onclick="startS('lesson',1)" ${all?"disabled":""}>🎧 Без рук: слушай и говори</button>
+ <div class="row"><button class="btn g" onclick="words()">＋ Своё слово</button><button class="btn g" onclick="resetL()">Заново</button></div>
+ <label class="fld" style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${D.table?"checked":""} onchange="D.table=this.checked;save()"> Показывать таблицу-подсказку</label>
+ <div class="card" style="margin-top:14px"><details><summary>Карточки урока (${x.n})</summary>${lessonCards().map(c=>`<div class="li"><span class="dot ${c.s}"></span><span>${esc(sent(c))}</span><span class="mk">${c.e?"✗"+c.e:""}</span></div>`).join("")}</details></div>`,0,"home")}
+function resetL(){if(!confirm("Сбросить прогресс урока и начать заново?"))return;const a=lessonCards();a.forEach(c=>{c.s="r";c.e=0});a.sort(rnd).slice(0,50).forEach(c=>c.s="a");save();lesson()}
+function ensureOwn(){D.lex.forEach((L,i)=>{if(!L.own)return;let n=D.cards.filter(c=>c.lx==i&&c.s=="a").length,g=0;
+ while(n<3&&g++<80){const t=ri(3),y=ri(3),ks=Object.keys(P).filter(k=>!(y==2&&k=="I")),k=ks[ri(ks.length)],c={t,y,k,lx:i,s:"a",e:0};if(!D.cards.some(d=>key(d)==key(c))){D.cards.push(c);n++}}})}
+function startS(m,hf){let cs;
+ if(m=="exam")cs=D.cards.filter(c=>c.s!="r").sort((a,b)=>(b.e-a.e)+(Math.random()-.5)*2).slice(0,50);
+ else if(m=="dlg"){const o=D.lex.map((l,i)=>l.own?i:-1).filter(i=>i>=0);if(!o.length)return words();cs=Array.from({length:10},()=>({t:ri(3),y:2,k:"you",lx:o[ri(o.length)],dlg:1,e:0}))}
+ else{ensureOwn();const ow=D.cards.filter(c=>c.s=="a"&&Lx(c).own).slice(0,15),a=D.cards.filter(c=>c.s=="a"&&!Lx(c).own),r=D.cards.filter(c=>c.s=="r"&&!Lx(c).own).sort(rnd);
+  while(ow.length+a.length<50&&r.length){const c=r.pop();c.s="a";a.push(c)}cs=ow.concat(a.slice(0,50-ow.length))}
+ if(!cs.length)return lesson();cs.sort(rnd).forEach(c=>c.st="new");S={cs,q:cs.map((_,i)=>i),tries:0,mode:"ask",m,hf:hf?1:0,tok:0};if(hf)wake();save();card()}
+const cur=()=>S.cs[S.q[0]];
+const TI=[["⏪","Past","#9b6bff"],["⏺","Present","#f2b24a","#1b1630"],["⏩","Future","#19c3c3","#1b1630"]],YI=[["＋","Say","#2fbf71","#1b1630"],["✕","Deny","#ff5d5d"],["?","Ask","#4c8dff"]];
+const tile=x=>`<div class="tile" style="background:${x[2]};color:${x[3]||"#fff"}"><b>${x[0]}</b>${x[1]}</div>`;
+const tiles=c=>`<div class="tiles">${c.dlg?"":tile(YI[c.y])}${tile(TI[c.t])}</div>`;
+function card(){if(S.hf){S.tok++;cancelAudio()}const c=cur(),L=Lx(c);S.tries=0;S.mode="ask";S.wh=who(c.k);const th=!c.dlg&&D.table;
+ view(`<div class="top"><button class="back" onclick="if(confirm('Выйти из сессии? Прогресс сохранён.'))home()">‹</button><span class="tag">${{lesson:"Simple tenses",exam:"Экзамен",dlg:"Диалог"}[S.m]}${L.own?" · моё слово":""}</span><button class="lnk" onclick="fix()">⚑ исправить</button><button class="lnk" onclick="D.table=!D.table;save();$('#tb')&&$('#tb').classList.toggle('hide')">таблица</button></div>
+ <div class="card">${tiles(c)}<div class="tag" style="margin-top:12px">${c.dlg?"Ответь о себе (да или нет)":""}</div>
+ <div class="task">${c.dlg?`<b>${esc(sent(c))}</b>`:`<b>${esc(S.wh)}</b> — ${esc(L.b)} ${esc(xs(L,c.k))}`}</div><div class="mk">${MK[c.t]}</div>
+ ${c.dlg?"":`<table id="tb" class="${th?"":"hide"}"><tr><th></th>${TN.map(n=>`<th>${n}</th>`).join("")}</tr>${TR.map((r,y)=>`<tr><td class="rl">${r}</td>${TN.map((_,t)=>`<td class="${t==c.t&&y==c.y?"on":""}">${t==c.t&&y==c.y?"●":""}</td>`).join("")}</tr>`).join("")}</table>`}</div>
+ ${S.hf?'<div class="row"><button class="btn g" onclick="hfPause()">⏸ Пауза</button><button class="btn g" onclick="hfRepeat()">🔊 Повторить</button></div><div class="mk" style="margin-top:8px">Скажи ответ, затем “Check my answer”. Паузы не проверяют ответ.</div>':S.paused?'<div class="row"><button class="btn" onclick="hfResume()">▶ Продолжить без рук</button></div>':""}<div class="iw"><input id="in" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Скажи в микрофон или напиши…"><button class="er" onclick="erase()" aria-label="Стереть">✕</button></div>
+ <div id="fb"></div><div class="row" id="act"></div>
+ <div class="micwrap"><button class="mic" id="mic" aria-label="Говорить">🎤</button><div class="tag" id="ml">Нажми и говори</div></div>`,1);
+ $("#in").addEventListener("keydown",e=>{if(e.key==="Enter")check()});acts();mic();prog();if(S.hf)hfRun()}
+function fix(){const c=cur(),a=prompt("Как правильно сказать? (сохраню как допустимый вариант)",c.dlg?"":sent(c));if(!a||!a.trim())return;
+ (D.alt[key(c)]=D.alt[key(c)]||[]).push(norm(a));save();$("#fb").innerHTML='<div class="msg ok">Вариант принят: засчитаю его как верный</div>'}
+function erase(){if(S.hf){hfRetry();return}stopRec();$("#in").value="";if(S.mode!="ok")$("#fb").innerHTML="";$("#ml").textContent="Стёрто — диктуй снова";$("#in").focus()}
+function acts(){$("#act").innerHTML=S.mode=="ok"?`<button class="btn" onclick="next()">Дальше →</button>`:S.tries>=2?`<button class="btn g" onclick="skip()">Пропустить</button><button class="btn g" onclick="reveal()">Показать</button><button class="btn" onclick="erase()">Ещё раз</button>`:`<button class="btn" onclick="check()">Проверить</button>`}
+function pick(c,v){if(c.dlg){const A=build(c.t,0,"I",Lx(c)),B=build(c.t,1,"I",Lx(c)),a=diff(A,v),b=diff(B,v);return a.bad.length<=b.bad.length?{sx:A,d:a}:{sx:B,d:b}}const sx=sl(c);return{sx,d:diff(sx,v)}}
+function check(silent=false){if(S.hf&&!silent){hfJudge(S.tok);return}const c=cur(),v=$("#in").value;if(!v.trim()||S.mode=="ok")return;stopRec();
+ const{sx,d}=pick(c,v),fb=$("#fb"),al=(D.alt[key(c)]||[]).includes(norm(v));
+ if(!d.bad.length||al){if(S.tries==0&&c.st!="bad"){c.st="ok";if(S.m=="lesson")c.s="l"}S.mode="ok";fb.innerHTML=`<div class="msg ok">Верно ✓</div>`+chips(sx);if(!silent)speak(al?v:sx.map(s=>s.w).join(" "))}
+ else{S.tries++;if(c.st!="bad"){c.st="bad";c.e++;if(S.m=="exam"&&c.s=="l")c.s="a"}fb.innerHTML=`<div class="msg bad">${d.same?"Слова верные, но порядок другой":"Проверь: "+[...new Set(d.bad)].join(", ")}</div>`+chips(sx,d.marks)}
+ save();acts();prog()}
+function reveal(){const c=cur(),sx=c.dlg?build(c.t,0,"I",Lx(c)):sl(c);if(S.hf){stopRec();hfCommand('show',S.tok);return}$("#fb").innerHTML=`<div class="msg">Образец (нажми — услышишь), потом повтори вслух:</div>`+chips(sx);speak(sx.map(s=>s.w).join(" "));$("#in").value=""}
+function skip(){S.q.push(S.q.shift());card()}
+function next(){S.q.shift();S.q.length?card():finish()}
+function finish(){if(S.hf||S.paused)hfStop(1);const n=S.cs.length,ok=S.cs.filter(c=>c.st=="ok").length,x=stats(),pc=Math.round(ok/n*100),ls=S.m=="lesson";
+ view(`<div class="top"><span class="tag">${ls?"Сессия":S.m=="exam"?"Экзамен":"Диалог"} завершён</span></div><div class="card"><div class="big">${pc}%</div>
+ <p class="sub" style="text-align:center;margin:0">${pc>=90?"Порог 90% взят 🎉":"Порог 90% не взят"}${S.m=="exam"&&pc<90?" — ошибочные вернулись в набор":""}</p>
+ <div class="stat"><span>верно с 1-й <b>${ok}</b></span><span>с ошибкой <b>${n-ok}</b></span>${ls?`<span>в запасе <b>${x.r}</b></span>`:""}</div></div>
+ ${ls&&x.l/x.n>=.9?`<div class="msg ok" style="margin:0 0 10px">Урок освоен: ${x.l} из ${x.n} 🎉</div>`:""}
+ ${ls?`<button class="btn" onclick="startS('lesson')">Продолжить</button><div class="row"><button class="btn g" onclick="resetL()">Урок заново</button><button class="btn g" onclick="lesson()">К уроку</button></div>`:`<button class="btn" onclick="startS('${S.m}')">Ещё раз</button><div class="row"><button class="btn g" onclick="home()">К урокам</button></div>`}`,0,"home")}
+function prog(){const n=S.cs.length,ok=S.cs.filter(c=>c.st=="ok").length,bad=S.cs.filter(c=>c.st=="bad").length;
+ $("#prog .pi").innerHTML=`<div class="seg">${S.cs.map(c=>`<i class="${c.st=="new"?"":c.st}"></i>`).join("")}<span class="mark"></span></div>
+ <div class="stat"><span>✓ <b>${ok}</b> &nbsp; ✗ <b>${bad}</b> &nbsp; осталось <b>${S.q.length}</b></span><span>сессия <b>${Math.round(ok/n*100)}%</b> из 90%</span></div>`}
+function exam(){const n=D.cards.filter(c=>c.s!="r").length;
+ view(`<h1>Экзамен</h1><p class="sub">50 карточек из всех пройденных уроков и твоих слов. Чаще попадаются те, где были ошибки. Порог 90%. Выученная карточка с ошибкой возвращается в набор.</p>
+ <div class="card"><span class="mk">доступно карточек: <b>${n}</b></span></div><button class="btn" onclick="startS('exam')" ${n<10?"disabled":""}>Начать экзамен</button><button class="btn g" style="margin-top:10px" onclick="startS('exam',1)" ${n<10?"disabled":""}>🎧 Экзамен без рук</button>`,0,"exam")}
+function stats_(){const g=[0,1,2].map(y=>[0,1,2].map(t=>D.cards.filter(c=>c.t==t&&c.y==y).reduce((s,c)=>s+c.e,0))),mx=Math.max(1,...g.flat()),top=D.cards.filter(c=>c.e).sort((a,b)=>b.e-a.e).slice(0,5),x=stats();
+ view(`<h1>Итоги</h1><p class="sub">Выучено в уроке: ${x.l} из ${x.n}. Своих слов: ${D.lex.filter(l=>l.own).length}.</p>
+ <div class="card"><div class="tag">Карта ошибок</div><table><tr><th></th>${TN.map(n=>`<th>${n}</th>`).join("")}</tr>${g.map((r,y)=>`<tr><td class="rl">${TR[y]}</td>${r.map(v=>`<td style="background:rgba(255,122,122,${v/mx*.6});color:var(--tx)">${v}</td>`).join("")}</tr>`).join("")}</table></div>
+ <div class="card"><div class="tag">Чаще всего ошибки</div>${top.length?top.map(c=>`<div class="li"><span class="dot"></span><span>${esc(sent(c))}</span><span class="mk">✗${c.e}</span></div>`).join(""):'<span class="mk">Ошибок пока нет</span>'}</div>`,0,"stats_")}
+function words(){const own=D.lex.map((l,i)=>[l,i]).filter(a=>a[0].own);
+ view(`<h1>Мои слова</h1><p class="sub">Добавь глагол и дополнение. Приложение само подставит he / she / группу и спросит про прошлое, настоящее и будущее. Твои слова выпадают чаще.</p>
+ <div class="card"><label class="fld">Глагол<input id="cv" type="text" placeholder="maintain" oninput="upd()" autocapitalize="none"></label>
+ <label class="fld">Дополнение (my меняется по лицу)<input id="cx" type="text" placeholder="my bike in good condition" oninput="upd()" autocapitalize="none"></label>
+ <div id="pv" style="margin-top:10px"><span class="mk">Введи глагол — покажу примеры.</span></div><button class="btn" id="add" onclick="addW()" style="margin-top:12px" disabled>Добавить слово</button><div id="ad" class="msg ok"></div></div>
+ <div class="card"><div class="tag">Имена (считаются как he / she)</div><div class="row"><input id="nn" type="text" placeholder="Sara"><select id="ng"><option value="she">she</option><option value="he">he</option></select></div>
+ <button class="btn g" style="margin-top:10px" onclick="addN()">Добавить имя</button><div class="mk" style="margin-top:8px">he: ${esc(D.names.he.join(", ")||"—")}<br>she: ${esc(D.names.she.join(", ")||"—")}</div></div>
+ <button class="btn" onclick="startS('dlg')" ${own.length?"":"disabled"}>Диалог: 10 вопросов о тебе</button>
+ <div class="card" style="margin-top:12px"><div class="tag">Мои слова (${own.length})</div>${own.map(([l,i])=>`<div class="li"><span class="dot l"></span><span>${esc(l.b)} ${esc(l.x.replace(/\{p\}/g,"my"))}</span><button class="lnk" onclick="delW(${i})">✕</button></div>`).join("")||'<span class="mk">Пока пусто</span>'}</div>`,0,"words")}
+let dr=null;
+function upd(){const b=$("#cv").value.trim().toLowerCase(),x=$("#cx").value.trim().replace(/\bmy\b/gi,"{p}"),pv=$("#pv"),btn=$("#add");$("#ad").textContent="";
+ if(!b){dr=null;btn.disabled=true;pv.innerHTML='<span class="mk">Введи глагол — покажу примеры.</span>';return}
+ const f=forms(b);dr={b,p:f.p,s:f.s,x,own:1};
+ const ex=[[0,0,"he"],[1,1,"she"],[2,2,"they"]].map(a=>`<div class="mk" style="margin-top:4px">${esc(cap(build(a[0],a[1],a[2],dr).map(s=>s.w).join(" ")))}${a[1]==2?"?":"."}</div>`).join("");
+ pv.innerHTML=`<div class="mk">формы: ${esc(b)} / ${esc(f.p)} / ${esc(f.s)}</div>${ex}${f.known?"":'<div class="msg w">Форма по правилу — проверь написание (stop → stopped и подобные исключения не учитываю).</div>'}`;btn.disabled=false}
+function addW(){if(!dr)return;if(D.lex.some(l=>l.own&&l.b==dr.b&&l.x==dr.x)){$("#ad").textContent="Такое слово уже есть";return}
+ D.lex.push(dr);save();words();$("#ad").textContent="Добавлено — появится в сессиях и диалоге ✓"}
+function delW(i){if(!confirm("Удалить слово и его карточки?"))return;D.lex[i].own=0;D.cards=D.cards.filter(c=>c.lx!=i);save();words()}
+function addN(){const n=$("#nn").value.trim(),g=$("#ng").value;if(!n)return;const all=[...D.names.he,...D.names.she].map(x=>x.toLowerCase());if(!all.includes(n.toLowerCase())){D.names[g].push(cap(n));save()}words()}
+function mic(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition,b=$("#mic"),l=$("#ml");
+ if(!SR){b.style.opacity=.4;l.textContent="Голос тут не поддерживается — пиши текстом";return}
+ b.onclick=()=>{if(ron){try{rec.stop()}catch(e){}return}
+  try{rec=new SR();rec.lang="en-US";rec.interimResults=true;rec.continuous=false;
+   rec.onresult=e=>{$("#in").value=[...e.results].map(x=>x[0].transcript).join(" ")};
+   rec.onend=()=>{ron=false;b.classList.remove("rec");if($("#in").value)l.textContent="Проверь текст и нажми «Проверить»"};
+   rec.onerror=()=>{ron=false;b.classList.remove("rec");l.textContent="Не расслышал — ещё раз"};
+   rec.start();ron=true;b.classList.add("rec");l.textContent="Слушаю… нажми, чтобы закончить"}catch(e){}}}
