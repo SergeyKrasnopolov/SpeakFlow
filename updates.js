@@ -13,7 +13,7 @@
   if(!reg){if(manual)status('Проверка обновлений пока недоступна');return}
   if(checking)return checking;if(!manual&&Date.now()-lastCheck<300000)return;
   lastCheck=Date.now();if(manual)status('Проверяю обновления…');
-  checking=reg.update().then(()=>{if(reg.waiting){status('Обновление готово — применится на главной странице');maybeApply()}else if(manual)status(reg.installing?'Обновление скачивается…':'SpeakFlow v2.2 · актуальная версия')}).catch(()=>{if(manual)status('Нет связи с сервером обновлений')}).finally(()=>{checking=null});return checking
+  checking=reg.update().then(()=>{if(reg.waiting){status('Обновление готово — применится на главной странице');maybeApply()}else if(manual)status(reg.installing?'Обновление скачивается…':'SpeakFlow v2.3 · актуальная версия')}).catch(()=>{if(manual)status('Нет связи с сервером обновлений')}).finally(()=>{checking=null});return checking
  };
  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>{reg=r;reg.addEventListener('updatefound',()=>watch(reg.installing));watch(reg.installing);maybeApply();window.sfCheckUpdate()}).catch(()=>status('Не удалось подключить автообновления'));
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')window.sfCheckUpdate()});

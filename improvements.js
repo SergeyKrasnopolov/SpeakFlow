@@ -17,7 +17,7 @@ function restoreRoute(path){
   if(S?.hf||S?.paused)hfStop(1);clearPreloads();cancelAudio();stopRec();releaseWake();S=null;
   let route=path.at(-1)||'home';
   if((route==='session'||route==='finish')&&path.length>1){history.back();return}
-  ({home,lesson,words,exam,stats_,audio:audioSettings}[route]||home)();
+  ({home,lesson,words,exam,stats_,audio:audioSettings,account:accountSettings}[route]||home)();
  }finally{restoringRoute=false}
 }
 window.addEventListener('popstate',e=>restoreRoute(e.state?.sfPath||['home']));
