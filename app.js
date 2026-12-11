@@ -34,9 +34,10 @@ const chips=(sx,marks)=>`<div class="chips">${sx.map((s,i)=>`<div class="chip ${
 let S=null,rec=null,ron=false;
 const NAV=[["home","📚","Уроки"],["words","✍️","Слова"],["exam","🎯","Экзамен"],["stats_","📊","Итоги"]];
 function view(h,d,tab,route=tab){trackRoute(route);stopRec();if(!d)cancelAudio();$("#app").className=d?"d":"";$("#app").innerHTML=h;$("#prog").style.display=d?"block":"none";
- const n=$("#nav");n.style.display=d?"none":"flex";n.innerHTML=NAV.map(x=>`<button class="${x[0]==tab?"on":""}" onclick="${x[0]}()"><span>${x[1]}</span>${x[2]}</button>`).join("");scrollTo(0,0)}
+ const n=$("#nav");n.style.display=d?"none":"flex";n.innerHTML=NAV.map(x=>`<button class="${x[0]==tab?"on":""}" onclick="${x[0]}()"><span>${x[1]}</span>${x[2]}</button>`).join("");scrollTo(0,0);window.sfUpdateScreen?.(route==="home")}
 function home(){if(S?.hf||S?.paused)hfStop(1);cancelAudio();const x=stats(),pc=Math.round(x.l/x.n*100);
- view(`<h1>SpeakFlow</h1><p class="sub">Говори по схеме: время × тип предложения. Фразы без ошибок уходят, новые подтягиваются из запаса.</p><div class="row" style="margin-bottom:12px"><button class="btn g" onclick="installApp()">Установить приложение</button><button class="btn g" onclick="audioSettings()">Настройки аудио</button></div>
+ view(`<header class="home-head"><h1>SpeakFlow</h1><button class="settings-icon" onclick="audioSettings()" aria-label="Настройки аудио" title="Настройки аудио"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--bg1)"/><circle cx="16" cy="12" r="2" fill="var(--bg1)"/><circle cx="10" cy="18" r="2" fill="var(--bg1)"/></svg></button></header>
+ ${isInstalledApp()?'':'<button class="btn g install-browser" onclick="installApp()">Установить приложение</button>'}
  <button class="card ls" onclick="lesson()"><span class="tag">Урок 1</span><h2>Simple tenses</h2><div class="bar"><i style="width:${pc}%;background:var(--ok)"></i></div><span class="mk">выучено ${x.l} из ${x.n} · ${pc>=90?"освоен 🎉":"цель 90%"}</span></button>
  ${["Continuous (вопрос «что ты делаешь сейчас»)","Perfect","Modal verbs"].map((n,i)=>`<div class="card ls off"><span class="tag">Урок ${i+2}</span><h2>${n}</h2><span class="mk">В разработке</span></div>`).join("")}`,0,"home")}
 function lesson(){const x=stats(),pc=Math.round(x.l/x.n*100),all=x.a+x.r==0;
