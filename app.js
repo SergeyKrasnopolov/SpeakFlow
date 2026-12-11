@@ -17,11 +17,13 @@ function diff(sx,v){const u=toks(v),marks=[],bad=[];let p=0;
  sx.forEach(s=>{const n=toks(s.w).length,g=u.slice(p,p+n).join(" ");p+=n;const o=g==norm(s.w);marks.push(o?"good":"err");if(!o)bad.push(SN[s.t])});
  if(p<u.length&&!bad.length)bad.push("лишние слова");
  return{marks,bad,same:bad.length&&[...u].sort().join()==toks(sx.map(s=>s.w).join(" ")).sort().join()}}
-function init(){const all=[];for(let t=0;t<3;t++)for(let y=0;y<3;y++)Object.keys(P).forEach(k=>{if(y!==2||k!=="I")for(let lx=0;lx<LEX0.length;lx++)all.push([t,y,k,lx])});for(let i=all.length-1;i>0;i--){const j=ri(i+1);[all[i],all[j]]=[all[j],all[i]];}
+function init(){const all=[];for(let t=0;t<3;t++)for(let y=0;y<3;y++)Object.keys(P).forEach(k=>{for(let lx=0;lx<LEX0.length;lx++)all.push([t,y,k,lx])});for(let i=all.length-1;i>0;i--){const j=ri(i+1);[all[i],all[j]]=[all[j],all[i]];}
  return{table:true,lex:LEX0,names:{he:["Tom","Sasha"],she:["Sara","Susan"]},alt:{},cards:all.slice(0,100).map((c,i)=>{let[t,y,k,lx]=c;return{t,y,k,lx,s:i<50?"a":"r",e:0}})}}
 let D=null;try{D=JSON.parse(localStorage.getItem("pf4"))}catch(e){}
 if(!D||!D.cards)D=init();
 if(D.cards.filter(c=>!D.lex[c.lx]?.own).length<100){const seen=new Set(D.cards.map(c=>[c.k,c.lx,c.t,c.y].join("|")));for(const c of init().cards){if(D.cards.filter(x=>!D.lex[x.lx]?.own).length>=100)break;const k=[c.k,c.lx,c.t,c.y].join("|");if(!seen.has(k)){c.s="r";D.cards.push(c);seen.add(k)}}}
+// Preserve learned cards; introduce first-person questions into available reserve slots.
+for(let t=0;t<3;t++){if(!D.cards.some(c=>c.k==="I"&&c.y===2&&c.t===t&&!D.lex[c.lx]?.own)){const c=D.cards.find(c=>c.s==="r"&&!D.lex[c.lx]?.own&&!(c.k==="I"&&c.y===2));if(c){c.t=t;c.y=2;c.k="I";c.e=0;delete c.st}}}
 const save=()=>{try{localStorage.setItem("pf4",JSON.stringify(D))}catch(e){}};
 const Lx=c=>D.lex[c.lx],sl=c=>build(c.t,c.y,c.k,Lx(c)),full=c=>sl(c).map(s=>s.w).join(" "),sent=c=>cap(full(c))+(c.y==2?"?":"."),key=c=>[c.k,c.lx,c.t,c.y].join("|");
 const lessonCards=()=>D.cards.filter(c=>!Lx(c).own);
@@ -31,7 +33,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"
 const chips=(sx,marks)=>`<div class="chips">${sx.map((s,i)=>`<div class="chip ${marks?marks[i]:s.t}" ${marks?"":`data-t="${esc(sx.map(x=>x.w).join(" "))}" onclick="speak(this.dataset.t)"`}>${marks&&marks[i]=="err"?"?":esc(s.w)}<small>${SN[s.t]}</small></div>`).join("")}</div>`;
 let S=null,rec=null,ron=false;
 const NAV=[["home","📚","Уроки"],["words","✍️","Слова"],["exam","🎯","Экзамен"],["stats_","📊","Итоги"]];
-function view(h,d,tab){stopRec();if(!d)cancelAudio();$("#app").className=d?"d":"";$("#app").innerHTML=h;$("#prog").style.display=d?"block":"none";
+function view(h,d,tab,route=tab){trackRoute(route);stopRec();if(!d)cancelAudio();$("#app").className=d?"d":"";$("#app").innerHTML=h;$("#prog").style.display=d?"block":"none";
  const n=$("#nav");n.style.display=d?"none":"flex";n.innerHTML=NAV.map(x=>`<button class="${x[0]==tab?"on":""}" onclick="${x[0]}()"><span>${x[1]}</span>${x[2]}</button>`).join("");scrollTo(0,0)}
 function home(){if(S?.hf||S?.paused)hfStop(1);cancelAudio();const x=stats(),pc=Math.round(x.l/x.n*100);
  view(`<h1>SpeakFlow</h1><p class="sub">Говори по схеме: время × тип предложения. Фразы без ошибок уходят, новые подтягиваются из запаса.</p><div class="row" style="margin-bottom:12px"><button class="btn g" onclick="installApp()">Установить приложение</button><button class="btn g" onclick="audioSettings()">Настройки аудио</button></div>
@@ -46,48 +48,48 @@ function lesson(){const x=stats(),pc=Math.round(x.l/x.n*100),all=x.a+x.r==0;
  <button class="btn g" style="margin-top:10px" onclick="startS('lesson',1)" ${all?"disabled":""}>🎧 Без рук: слушай и говори</button>
  <div class="row"><button class="btn g" onclick="words()">＋ Своё слово</button><button class="btn g" onclick="resetL()">Заново</button></div>
  <label class="fld" style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${D.table?"checked":""} onchange="D.table=this.checked;save()"> Показывать таблицу-подсказку</label>
- <div class="card" style="margin-top:14px"><details><summary>Карточки урока (${x.n})</summary>${lessonCards().map(c=>`<div class="li"><span class="dot ${c.s}"></span><span>${esc(sent(c))}</span><span class="mk">${c.e?"✗"+c.e:""}</span></div>`).join("")}</details></div>`,0,"home")}
+ <div class="card" style="margin-top:14px"><details><summary>Карточки урока (${x.n})</summary>${lessonCards().map(c=>`<div class="li"><span class="dot ${c.s}"></span><span>${esc(sent(c))}</span><span class="mk">${c.e?"✗"+c.e:""}</span></div>`).join("")}</details></div>`,0,"home","lesson")}
 function resetL(){if(!confirm("Сбросить прогресс урока и начать заново?"))return;const a=lessonCards();a.forEach(c=>{c.s="r";c.e=0});a.sort(rnd).slice(0,50).forEach(c=>c.s="a");save();lesson()}
 function ensureOwn(){D.lex.forEach((L,i)=>{if(!L.own)return;let n=D.cards.filter(c=>c.lx==i&&c.s=="a").length,g=0;
- while(n<3&&g++<80){const t=ri(3),y=ri(3),ks=Object.keys(P).filter(k=>!(y==2&&k=="I")),k=ks[ri(ks.length)],c={t,y,k,lx:i,s:"a",e:0};if(!D.cards.some(d=>key(d)==key(c))){D.cards.push(c);n++}}})}
+ while(n<3&&g++<80){const t=ri(3),y=ri(3),ks=Object.keys(P),k=ks[ri(ks.length)],c={t,y,k,lx:i,s:"a",e:0};if(!D.cards.some(d=>key(d)==key(c))){D.cards.push(c);n++}}})}
 function startS(m,hf){let cs;
  if(m=="exam")cs=D.cards.filter(c=>c.s!="r").sort((a,b)=>(b.e-a.e)+(Math.random()-.5)*2).slice(0,50);
  else if(m=="dlg"){const o=D.lex.map((l,i)=>l.own?i:-1).filter(i=>i>=0);if(!o.length)return words();cs=Array.from({length:10},()=>({t:ri(3),y:2,k:"you",lx:o[ri(o.length)],dlg:1,e:0}))}
  else{ensureOwn();const ow=D.cards.filter(c=>c.s=="a"&&Lx(c).own).slice(0,15),a=D.cards.filter(c=>c.s=="a"&&!Lx(c).own),r=D.cards.filter(c=>c.s=="r"&&!Lx(c).own).sort(rnd);
   while(ow.length+a.length<50&&r.length){const c=r.pop();c.s="a";a.push(c)}cs=ow.concat(a.slice(0,50-ow.length))}
- if(!cs.length)return lesson();cs.sort(rnd).forEach(c=>c.st="new");S={cs,q:cs.map((_,i)=>i),tries:0,mode:"ask",m,hf:hf?1:0,tok:0};if(hf)wake();save();card()}
+ if(!cs.length)return lesson();cs.sort(rnd).forEach(c=>c.st="new");S={cs,q:cs.map((_,i)=>i),names:cs.map(c=>who(c.k)),tries:0,mode:"ask",m,hf:hf?1:0,tok:0};if(hf)wake();save();card()}
 const cur=()=>S.cs[S.q[0]];
 const TI=[["⏪","Past","#9b6bff"],["⏺","Present","#f2b24a","#1b1630"],["⏩","Future","#19c3c3","#1b1630"]],YI=[["＋","Say","#2fbf71","#1b1630"],["✕","Deny","#ff5d5d"],["?","Ask","#4c8dff"]];
 const tile=x=>`<div class="tile" style="background:${x[2]};color:${x[3]||"#fff"}"><b>${x[0]}</b>${x[1]}</div>`;
 const tiles=c=>`<div class="tiles">${c.dlg?"":tile(YI[c.y])}${tile(TI[c.t])}</div>`;
-function card(){if(S.hf){S.tok++;cancelAudio()}const c=cur(),L=Lx(c);S.tries=0;S.mode="ask";S.wh=who(c.k);const th=!c.dlg&&D.table;
- view(`<div class="top"><button class="back" onclick="if(confirm('Выйти из сессии? Прогресс сохранён.'))home()">‹</button><span class="tag">${{lesson:"Simple tenses",exam:"Экзамен",dlg:"Диалог"}[S.m]}${L.own?" · моё слово":""}</span><button class="lnk" onclick="fix()">⚑ исправить</button><button class="lnk" onclick="D.table=!D.table;save();$('#tb')&&$('#tb').classList.toggle('hide')">таблица</button></div>
+function card(){if(S.hf){S.tok++;cancelAudio()}const c=cur(),L=Lx(c);S.tries=0;S.mode="ask";S.wh=S.names[S.q[0]];const th=!c.dlg&&D.table;
+ view(`<div class="top"><button class="back" onclick="goBack()">‹</button><span class="tag">${{lesson:"Simple tenses",exam:"Экзамен",dlg:"Диалог"}[S.m]}${L.own?" · моё слово":""}</span><button class="lnk" onclick="fix()">⚑ исправить</button><button class="lnk" onclick="D.table=!D.table;save();$('#tb')&&$('#tb').classList.toggle('hide')">таблица</button></div>
  <div class="card">${tiles(c)}<div class="tag" style="margin-top:12px">${c.dlg?"Ответь о себе (да или нет)":""}</div>
  <div class="task">${c.dlg?`<b>${esc(sent(c))}</b>`:`<b>${esc(S.wh)}</b> — ${esc(L.b)} ${esc(xs(L,c.k))}`}</div><div class="mk">${MK[c.t]}</div>
  ${c.dlg?"":`<table id="tb" class="${th?"":"hide"}"><tr><th></th>${TN.map(n=>`<th>${n}</th>`).join("")}</tr>${TR.map((r,y)=>`<tr><td class="rl">${r}</td>${TN.map((_,t)=>`<td class="${t==c.t&&y==c.y?"on":""}">${t==c.t&&y==c.y?"●":""}</td>`).join("")}</tr>`).join("")}</table>`}</div>
  ${S.hf?'<div class="row"><button class="btn g" onclick="hfPause()">⏸ Пауза</button><button class="btn g" onclick="hfRepeat()">🔊 Повторить</button></div><div class="mk" style="margin-top:8px">Скажи ответ, затем “Check my answer”. Паузы не проверяют ответ.</div>':S.paused?'<div class="row"><button class="btn" onclick="hfResume()">▶ Продолжить без рук</button></div>':""}<div class="iw"><input id="in" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Скажи в микрофон или напиши…"><button class="er" onclick="erase()" aria-label="Стереть">✕</button></div>
  <div id="fb"></div><div class="row" id="act"></div>
- <div class="micwrap"><button class="mic" id="mic" aria-label="Говорить">🎤</button><div class="tag" id="ml">Нажми и говори</div></div>`,1);
- $("#in").addEventListener("keydown",e=>{if(e.key==="Enter")check()});acts();mic();prog();if(S.hf)hfRun()}
+ <div class="micwrap"><button class="mic" id="mic" aria-label="Говорить">🎤</button><div class="tag" id="ml">Нажми и говори</div></div><div class="mk" id="bufferStatus" role="status" style="text-align:center;margin-top:8px"></div>`,1,null,"session");
+ $("#in").addEventListener("keydown",e=>{if(e.key==="Enter")check()});acts();mic();prog();prepareWindow();if(S.hf)hfRun()}
 function fix(){const c=cur(),a=prompt("Как правильно сказать? (сохраню как допустимый вариант)",c.dlg?"":sent(c));if(!a||!a.trim())return;
  (D.alt[key(c)]=D.alt[key(c)]||[]).push(norm(a));save();$("#fb").innerHTML='<div class="msg ok">Вариант принят: засчитаю его как верный</div>'}
 function erase(){if(S.hf){hfRetry();return}stopRec();$("#in").value="";if(S.mode!="ok")$("#fb").innerHTML="";$("#ml").textContent="Стёрто — диктуй снова";$("#in").focus()}
 function acts(){$("#act").innerHTML=S.mode=="ok"?`<button class="btn" onclick="next()">Дальше →</button>`:S.tries>=2?`<button class="btn g" onclick="skip()">Пропустить</button><button class="btn g" onclick="reveal()">Показать</button><button class="btn" onclick="erase()">Ещё раз</button>`:`<button class="btn" onclick="check()">Проверить</button>`}
-function pick(c,v){if(c.dlg){const A=build(c.t,0,"I",Lx(c)),B=build(c.t,1,"I",Lx(c)),a=diff(A,v),b=diff(B,v);return a.bad.length<=b.bad.length?{sx:A,d:a}:{sx:B,d:b}}const sx=sl(c);return{sx,d:diff(sx,v)}}
+function pick(c,v){if(c.dlg){const A=build(c.t,0,"I",Lx(c)),B=build(c.t,1,"I",Lx(c)),a=diff(A,v),b=diff(B,v);return a.bad.length<=b.bad.length?{sx:A,d:a}:{sx:B,d:b}}const sx=sl(c);const marker=MK[c.t].toLowerCase(),n=norm(v);const short=n.endsWith(" "+marker)&&!norm(full(c)).endsWith(" "+marker)?n.slice(0,-marker.length-1):n;return{sx,d:diff(sx,short)}}
 function check(silent=false){if(S.hf&&!silent){hfJudge(S.tok);return}const c=cur(),v=$("#in").value;if(!v.trim()||S.mode=="ok")return;stopRec();
  const{sx,d}=pick(c,v),fb=$("#fb"),al=(D.alt[key(c)]||[]).includes(norm(v));
- if(!d.bad.length||al){if(S.tries==0&&c.st!="bad"){c.st="ok";if(S.m=="lesson")c.s="l"}S.mode="ok";fb.innerHTML=`<div class="msg ok">Верно ✓</div>`+chips(sx);if(!silent)speak(al?v:sx.map(s=>s.w).join(" "))}
+ if(!d.bad.length||al){if(S.tries==0&&c.st!="bad"){c.st="ok";if(S.m=="lesson")c.s="l"}S.mode="ok";fb.innerHTML=`<div class="msg ok">Верно ✓</div>`+chips(sx);if(!silent)speak(al?v:answerText(c,sx))}
  else{S.tries++;if(c.st!="bad"){c.st="bad";c.e++;if(S.m=="exam"&&c.s=="l")c.s="a"}fb.innerHTML=`<div class="msg bad">${d.same?"Слова верные, но порядок другой":"Проверь: "+[...new Set(d.bad)].join(", ")}</div>`+chips(sx,d.marks)}
  save();acts();prog()}
-function reveal(){const c=cur(),sx=c.dlg?build(c.t,0,"I",Lx(c)):sl(c);if(S.hf){stopRec();hfCommand('show',S.tok);return}$("#fb").innerHTML=`<div class="msg">Образец (нажми — услышишь), потом повтори вслух:</div>`+chips(sx);speak(sx.map(s=>s.w).join(" "));$("#in").value=""}
+function reveal(){const c=cur(),sx=c.dlg?build(c.t,0,"I",Lx(c)):sl(c);if(S.hf){stopRec();hfCommand('show',S.tok);return}$("#fb").innerHTML=`<div class="msg">Образец (нажми — услышишь), потом повтори вслух:</div>`+chips(sx);speak(answerText(c,sx));$("#in").value=""}
 function skip(){S.q.push(S.q.shift());card()}
 function next(){S.q.shift();S.q.length?card():finish()}
-function finish(){if(S.hf||S.paused)hfStop(1);const n=S.cs.length,ok=S.cs.filter(c=>c.st=="ok").length,x=stats(),pc=Math.round(ok/n*100),ls=S.m=="lesson";
+function finish(){if(S.hf||S.paused)hfStop(1);clearPreloads();const n=S.cs.length,ok=S.cs.filter(c=>c.st=="ok").length,x=stats(),pc=Math.round(ok/n*100),ls=S.m=="lesson";
  view(`<div class="top"><span class="tag">${ls?"Сессия":S.m=="exam"?"Экзамен":"Диалог"} завершён</span></div><div class="card"><div class="big">${pc}%</div>
  <p class="sub" style="text-align:center;margin:0">${pc>=90?"Порог 90% взят 🎉":"Порог 90% не взят"}${S.m=="exam"&&pc<90?" — ошибочные вернулись в набор":""}</p>
  <div class="stat"><span>верно с 1-й <b>${ok}</b></span><span>с ошибкой <b>${n-ok}</b></span>${ls?`<span>в запасе <b>${x.r}</b></span>`:""}</div></div>
  ${ls&&x.l/x.n>=.9?`<div class="msg ok" style="margin:0 0 10px">Урок освоен: ${x.l} из ${x.n} 🎉</div>`:""}
- ${ls?`<button class="btn" onclick="startS('lesson')">Продолжить</button><div class="row"><button class="btn g" onclick="resetL()">Урок заново</button><button class="btn g" onclick="lesson()">К уроку</button></div>`:`<button class="btn" onclick="startS('${S.m}')">Ещё раз</button><div class="row"><button class="btn g" onclick="home()">К урокам</button></div>`}`,0,"home")}
+ ${ls?`<button class="btn" onclick="startS('lesson')">Продолжить</button><div class="row"><button class="btn g" onclick="resetL()">Урок заново</button><button class="btn g" onclick="lesson()">К уроку</button></div>`:`<button class="btn" onclick="startS('${S.m}')">Ещё раз</button><div class="row"><button class="btn g" onclick="home()">К урокам</button></div>`}`,0,"home","finish")}
 function prog(){const n=S.cs.length,ok=S.cs.filter(c=>c.st=="ok").length,bad=S.cs.filter(c=>c.st=="bad").length;
  $("#prog .pi").innerHTML=`<div class="seg">${S.cs.map(c=>`<i class="${c.st=="new"?"":c.st}"></i>`).join("")}<span class="mark"></span></div>
  <div class="stat"><span>✓ <b>${ok}</b> &nbsp; ✗ <b>${bad}</b> &nbsp; осталось <b>${S.q.length}</b></span><span>сессия <b>${Math.round(ok/n*100)}%</b> из 90%</span></div>`}
