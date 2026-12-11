@@ -2,7 +2,7 @@
 const SF_URL='https://pgylkfftufgkelvgubjz.supabase.co';
 const SF_KEY='sb_publishable_795hYwL0_NnMDk2mXIIB8A_dzUyCgtx';
 const SF_TABLE='speakflow_progress';
-let sfClient=null,sfInit=null,sfUser=null,sfBusy=false,sfTimer=null,sfRoute='home',sfConflict=null,sfMessage='Не выполнен вход',sfAuthReady=false,sfLastPull=0,sfAgain=false,sfGeneration=0;
+let sfClient=null,sfInit=null,sfUser=null,sfBusy=false,sfTimer=null,sfRoute='home',sfConflict=null,sfMessage='Не выполнен вход',sfAuthReady=false,sfLastPull=0,sfAgain=false,sfGeneration=0,sfPendingSession=undefined;
 function sfRead(k,def=null){try{return JSON.parse(localStorage.getItem(k))??def}catch(e){return def}}
 function sfWrite(k,v){localStorage.setItem(k,JSON.stringify(v))}
 function sfOwner(){return sfRead('sf-owner',null)}
@@ -20,7 +20,7 @@ function sfRender(){
  const conflict=$('#sfConflict');if(conflict)conflict.hidden=!sfConflict;
 }
 function sfStatus(t){sfMessage=t;sfRender()}
-function sfApply(s){if(!sfValid(s))throw Error('Неподдерживаемый формат облачных данных');if(!sfSafe())throw Error('Заверши текущий урок');D=JSON.parse(JSON.stringify(s));Object.assign(config,{engine:'system',voice:'mix',rate:0.9},D.audio||{});clearPreloads();sfWrite('pf4',D);if(sfRoute==='home')home();else if(sfRoute==='lesson')lesson();else if(sfRoute==='words')words();else if(sfRoute==='stats_')stats_();else if(sfRoute==='exam')exam();else if(sfRoute==='account')accountSettings()}
+function sfApply(s){if(!sfValid(s))throw Error('Неподдерживаемый формат облачных данных');if(!sfSafe())throw Error('Заверши текущий урок');D=JSON.parse(JSON.stringify(s));Object.assign(config,{engine:'system',voice:'mix',rate:0.9},D.audio||{});clearPreloads();sfWrite('pf4',D);if(sfRoute==='home')home();else if(sfRoute==='lesson')lesson();else if(sfRoute==='words')words();else if(sfRoute==='stats_')stats_();else if(sfRoute==='exam')exam();else if(sfRoute==='account')accountSettings();else if(sfRoute==='audio')audioSettings()}
 function sfStoreProfile(){const id=sfOwner();sfWrite('sf-profile-'+(id||'guest'),sfSnapshot())}
 function sfSwitch(id){const old=sfOwner();if(old===id)return;if(!sfSafe())throw Error('Заверши урок перед сменой аккаунта');const current=sfSnapshot(),cached=sfRead('sf-profile-'+(id||'guest'));sfStoreProfile();const next=cached||(old===null&&id?current:init());sfWrite('sf-owner',id);sfApply(next)}
 function sfRecord(id,row,snapshot){sfWrite('sf-meta-'+id,{revision:row.revision,base:sfCanonical(snapshot),last:row.updated_at||new Date().toISOString()})}
@@ -45,12 +45,12 @@ async function sfSync(force=false){
   let row=await sfGetRemote(id);if(!valid())return;sfLastPull=Date.now();const local=sfSnapshot(),localKey=sfCanonical(local),meta=sfMeta(id);
   if(row&&!sfValid(row.state))throw Error('Неподдерживаемый формат облачных данных');
   if(row&&sfCanonical(row.state)===localKey){sfRecord(id,row,local);sfStatus('Синхронизировано ✓');return}
-  if(row&&meta.revision===null){if(!sfSafe()){sfStatus('Облачная версия найдена · открой главный экран');return}if(!local.cards.some(c=>c.e||c.s==='l')&&!local.lex.some(l=>l.own)&&!Object.keys(local.alt).length){sfRecord(id,row,row.state);sfApply(row.state);sfStatus('Синхронизировано ✓');return}sfShowConflict(row);return}
+  if(row&&meta.revision===null){if(!sfSafe()){sfStatus('Облачная версия найдена · открой главный экран');return}if(!local.cards.some(c=>c.e||c.s==='l')&&!local.lex.some(l=>l.own)&&!Object.keys(local.alt).length&&!local.audio&&local.table===true){sfRecord(id,row,row.state);sfApply(row.state);sfStatus('Синхронизировано ✓');return}sfShowConflict(row);return}
   if(row&&Number(row.revision)!==Number(meta.revision)){
    if(localKey===meta.base){if(!sfSafe()){sfStatus('Новая облачная версия · открой главный экран');return}sfRecord(id,row,row.state);sfApply(row.state);sfStatus('Синхронизировано ✓');return}
    sfShowConflict(row);return
   }
-  if(row&&localKey===meta.base){sfStatus('Синхронизировано ✓');return}
+  if(row&&localKey===meta.base){sfRecord(id,row,local);sfStatus('Синхронизировано ✓');return}
   const written=await sfWriteRemote(id,local,row);if(!valid())return;
   if(!written){const current=await sfGetRemote(id);if(valid()&&current)sfShowConflict(current);else if(valid())sfStatus('Повтори синхронизацию');return}
   sfRecord(id,written,local);sfStatus('Синхронизировано ✓');
@@ -58,7 +58,7 @@ async function sfSync(force=false){
 }
 function sfSchedule(ms=8000){clearTimeout(sfTimer);if(!sfUser||sfConflict)return;sfTimer=setTimeout(()=>sfSync(false),ms)}
 window.sfSyncChanged=()=>{if(sfUser&&sfOwner()===sfUser.id&&sfDirty()){if(!sfBusy)sfStatus('Есть локальные изменения');sfSchedule()}};
-window.sfSyncScreen=route=>{sfRoute=route||'home';sfRender();if(sfSafe()&&sfUser&&!sfConflict)sfSchedule(1200)};
+window.sfSyncScreen=route=>{sfRoute=route||'home';sfRender();if(sfSafe()&&sfPendingSession!==undefined){const session=sfPendingSession;sfPendingSession=undefined;setTimeout(()=>sfHandleSession(session).catch(e=>sfStatus(String(e.message||e))),0)}else if(sfSafe()&&sfUser&&!sfConflict)sfSchedule(1200)};
 async function sfResolve(useCloud){
  if(!sfConflict||!sfUser||sfBusy||!sfSafe())return;const id=sfUser.id,row=sfConflict.row,gen=sfGeneration;
  sfBusy=true;sfStatus('Сохранение выбранной версии…');
@@ -69,7 +69,7 @@ async function sfResolve(useCloud){
   sfStatus('Синхронизировано ✓');
  }catch(e){sfStatus('Ошибка: '+String(e.message||e))}finally{sfBusy=false;sfRender()}
 }
-async function sfHandleSession(session){const next=session?.user||null;if(next?.id===sfUser?.id){sfAuthReady=true;sfRender();return}if(next&&!sfSafe()){sfStatus('Вход будет доступен после завершения урока');return}sfGeneration++;clearTimeout(sfTimer);sfConflict=null;sfUser=next;sfAuthReady=true;
+async function sfHandleSession(session){const next=session?.user||null;if(next?.id===sfUser?.id){sfAuthReady=true;sfRender();return}if(next&&!sfSafe()){sfPendingSession=session;sfStatus('Вход будет доступен после завершения урока');return}sfPendingSession=undefined;sfGeneration++;clearTimeout(sfTimer);sfConflict=null;sfUser=next;sfAuthReady=true;
  if(next){sfSwitch(next.id);sfStatus('Учётная запись подключена');if(sfRoute==='account')accountSettings();sfSync(true)}else{sfStatus(sfOwner()?'Вход истёк · локальные данные сохранены':'Не выполнен вход');if(sfRoute==='account')accountSettings()}}
 async function sfConnect(){if(sfClient)return sfClient;if(sfInit)return sfInit;
  sfInit=(async()=>{const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/+esm');sfClient=createClient(SF_URL,SF_KEY,{auth:{storageKey:'sf-auth-v1',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
