@@ -13,3 +13,6 @@
 ## Аудио
 
 По умолчанию системный голос; экспериментальная опция Kokoro через CDN с загрузкой модели и резервным системным голосом. Bella, Michael, mix, скорость. Распознавание Web Speech API зависит от браузера и сети; может передавать звук провайдеру распознавания. Нет гарантии работы с заблокированным экраном. Офлайн доступны интерфейс и текстовые уроки после первого открытия. Нет Whisper, APK, Supabase и предварительно сгенерированных файлов в этой версии.
+
+## Offline speech and portable audio (v2.4)
+Whisper Tiny English is optional, uses local WASM inference and initial model download; test offline on each device. Audio settings allow preparing all current cards, exporting and importing `.sfaudio` files. No audio or model files are sent to Supabase. Large packs may use significant browser storage. Clear browser storage removes downloaded models and packs.

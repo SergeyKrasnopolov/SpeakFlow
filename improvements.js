@@ -44,7 +44,7 @@ function clipKey(t,v,rate=config.rate){return JSON.stringify(['kokoro-82m-q8-v1'
 function clipURL(k){return new URL('./__tts_cache__/'+encodeURIComponent(k),location.href).href}
 function remember(k,b){memoryClips.delete(k);memoryClips.set(k,b);while(memoryClips.size>40)memoryClips.delete(memoryClips.keys().next().value)}
 async function diskGet(k){try{if(!('caches' in window))return null;const c=await caches.open(CLIPS),r=await c.match(clipURL(k));return r?await r.blob():null}catch(e){return null}}
-async function diskPut(k,b){try{if(!('caches' in window))return;const c=await caches.open(CLIPS);await c.put(clipURL(k),new Response(b,{headers:{'Content-Type':'audio/wav'}}));if(++cacheWriteCount%12===1){const keys=await c.keys();for(const req of keys.slice(0,Math.max(0,keys.length-240)))await c.delete(req)}}catch(e){}}
+async function diskPut(k,b){if(!("caches" in window))throw Error("Cache Storage unavailable");const c=await caches.open(CLIPS);await c.put(clipURL(k),new Response(b,{headers:{"Content-Type":"audio/wav"}}))}
 function getClip(t,v,priority=1){
  const rate=config.rate,k=clipKey(t,v,rate);
  if(memoryClips.has(k)){const b=memoryClips.get(k);remember(k,b);return Promise.resolve(b)}
@@ -63,11 +63,11 @@ function workerFor(){
  ttsWorker.onmessage=e=>{const m=e.data;if(m.type==='progress'){const el=$('#audioStatus');if(el)el.textContent=m.message;return}
   const j=running;if(!j||m.id!==j.id)return;
   if(m.error){workerFail(Error(m.error));return}
-  clearTimeout(j.timer);running=null;jobs.delete(j.k);remember(j.k,m.blob);j.resolve(m.blob);diskPut(j.k,m.blob);pump()
+  clearTimeout(j.timer);running=null;jobs.delete(j.k);remember(j.k,m.blob);j.resolve(m.blob);diskPut(j.k,m.blob).catch(()=>{});pump()
  };return ttsWorker;
 }
 function pump(){
- if(running||!queue.length)return;
+ if(running||!queue.length||window.sfAsrBusy)return;
  queue.sort((a,b)=>b.priority-a.priority||a.id-b.id);
  const j=queue.shift();if(j.cancelled){pump();return}running=j;
  try{const w=workerFor();j.timer=setTimeout(()=>workerFail(Error('Kokoro timeout')),180000);w.postMessage({id:j.id,text:j.t,voice:j.v==='male'?'am_michael':'af_bella',rate:j.rate})}catch(e){workerFail(e)}
@@ -83,8 +83,8 @@ function prepareWindow(){
  const cards=S.q.slice(0,5).map(i=>S.cs[i]),keep=new Set();
  cards.forEach(c=>cardClips(c).forEach(t=>keep.add(clipKey(t,cardVoice(c)))));
  const voices=new Set(cards.map(cardVoice));for(const v of voices)FEEDBACK.forEach(t=>keep.add(clipKey(t,v)));
- clearPreloads(keep);const ver=windowVersion;let ready=0;const stat=()=>{const el=$('#bufferStatus');if(el&&ver===windowVersion)el.textContent=`Kokoro: готово ${ready} из ${cards.length} карточек`};stat();
- cards.forEach((c,i)=>{const v=cardVoice(c);Promise.all(cardClips(c).map((t,j)=>getClip(t,v,i===0?90-j:40-i*3-j))).then(()=>{ready++;stat()}).catch(()=>{if(ver===windowVersion&&$('#bufferStatus'))$('#bufferStatus').textContent='Kokoro: подготовка аудио (при ошибке — системный голос)'})});
+ clearPreloads(keep);const ver=windowVersion;let ready=0,failed=0;const state=Array(cards.length).fill("ожидает");const stat=()=>{const el=$("#bufferStatus");if(el&&ver===windowVersion)el.textContent=`Kokoro: ${ready}/${cards.length} готово${failed?` · ошибок ${failed}`:""} · ${state.map((s,i)=>`${i+1}: ${s}`).join(" | ")}`};stat();
+ cards.forEach((c,i)=>{const v=cardVoice(c);let n=0;const clips=cardClips(c);Promise.all(clips.map((t,j)=>getClip(t,v,i===0?90-j:40-i*3-j).then(b=>{n++;state[i]=`${n}/${clips.length} аудио`;stat();return b}))).then(()=>{ready++;state[i]="✓";stat()}).catch(()=>{failed++;state[i]="ошибка";stat()})});
  for(const v of voices)FEEDBACK.forEach((t,i)=>getClip(t,v, i<2?65-i:10-i).catch(()=>{}));
 }
 async function warmAudio(){const el=$('#audioStatus');if(config.engine!=='kokoro'){if(el)el.textContent='Выбери Kokoro в настройках.';return}if(el)el.textContent='Подготовка модели…';try{await getClip('Correct.',activeVoice(),100);if(el?.isConnected)el.textContent='Kokoro готов ✓'}catch(e){if(el?.isConnected)el.textContent='Kokoro не загрузился. Проверь интернет.'}}
