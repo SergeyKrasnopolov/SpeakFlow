@@ -15,9 +15,16 @@ function speak(t){say(t,null,activeVoice())}
 function stopRec(){clearTimeout(listenTimer);listenTimer=null;const old=rec;rec=null;try{old?.abort()}catch(e){}ron=false;$('#mic')?.classList.remove('rec')}
 function hfStop(q){if(!S)return;S.hf=0;S.paused=false;S.tok++;cancelAudio();stopRec();releaseWake();clearPreloads();if(!q&&$('#in'))card()}
 function hfPause(){if(!S?.hf)return;S.hf=0;S.paused=true;S.tok++;cancelAudio();stopRec();releaseWake();clearPreloads();$('#ml').textContent='Пауза — нажми микрофон для продолжения';$('#mic').onclick=hfResume;const act=$('#act');act.innerHTML='<button class="btn" onclick="hfResume()">▶ Продолжить</button>'}
-function hfResume(){if(!S?.paused)return;S.hf=1;S.paused=false;wake();acts();prepareWindow();hfListen(++S.tok)}
+function hfResume(){if(!S?.paused)return;S.hf=1;S.paused=false;wake();acts();prepareWindow();if(S.promptPending)hfRun();else hfListen(++S.tok)}
 function hfPrompt(){return promptText(cur())}
-function hfRun(){const tok=++S.tok;$('#mic').onclick=()=>hfJudge(S.tok);$('#ml').textContent='Слушай задание…';say(hfPrompt(),()=>{if(S?.hf&&tok===S.tok)hfListen(tok)},cardVoice(cur()))}
+function hfRun(){
+ const tok=++S.tok,c=cur(),v=cardVoice(c);S.promptPending=true;
+ $('#mic').onclick=()=>{if(!S.promptPending)hfJudge(S.tok)};
+ const play=()=>{if(!S?.hf||tok!==S.tok)return;$('#ml').textContent='Слушай задание…';say(hfPrompt(),()=>{if(S?.hf&&tok===S.tok){S.promptPending=false;hfListen(tok)}},v)};
+ if(config.engine!=='kokoro'){play();return}
+ $('#ml').textContent='Подготовка вопроса и ответа…';
+ Promise.all([...cardClips(c),'Correct.','Not quite.'].map((t,i)=>getClip(t,v,120-i))).then(play,play);
+}
 function hfRepeat(){if(!S?.hf)return;stopRec();hfRun()}
 function hfRetry(){if(!S?.hf)return;cancelAudio();stopRec();$('#in').value='';$('#fb').innerHTML='';hfListen(++S.tok)}
 const commands=[['check',/\b(?:check my answer|check one more time|check answer|check it|check)\s*[.!?]*$/i],['repeat',/\brepeat (?:the )?question\s*[.!?]*$/i],['retry',/\b(?:try again|start over|clear answer)\s*[.!?]*$/i],['show',/\bshow (?:the )?answer\s*[.!?]*$/i],['next',/\bnext(?: question)?\s*[.!?]*$/i],['pause',/\bpause lesson\s*[.!?]*$/i],['explain',/\bexplain(?: the mistake)?\s*[.!?]*$/i]];
@@ -29,4 +36,4 @@ function hfListen(tok){if(!S?.hf||tok!==S.tok)return;const SR=window.SpeechRecog
  r.onend=()=>{if(rec!==r||acted||fail||!S?.hf||tok!==S.tok)return;rec=null;ron=false;$('#mic')?.classList.remove('rec');$('#in').value=render(final);$('#ml').textContent='Пауза распознавания — подключаю снова…';listenTimer=setTimeout(()=>hfListen(tok),350)};
  try{r.start();ron=true;$('#mic').classList.add('rec');$('#ml').textContent='Слушаю… скажи “Check my answer”';$('#mic').onclick=()=>hfJudge(tok)}catch(e){hfPause();$('#ml').textContent='Не удалось включить микрофон — нажми продолжить'} }
 function hfCommand(cmd,tok){if(!S?.hf||tok!==S.tok)return;switch(cmd){case 'check':hfJudge(tok);break;case 'repeat':hfRepeat();break;case 'retry':hfRetry();break;case 'pause':hfPause();break;case 'next':if(cur().st==='new'){cur().st='bad';cur().e++;save()}next();break;case 'show':case 'explain':{const c=cur(),w=answerText(c,pick(c,$('#in').value).sx);if(c.st==='new'){c.st='bad';c.e++;save();prog()}$('#fb').textContent='Правильный вариант: '+w;$('#in').value='';saySequence(['The answer is.',w,'Try again.'],()=>{if(S?.hf&&tok===S.tok)hfListen(tok)},cardVoice(c));break}}}
-function hfJudge(tok){if(!S?.hf||tok!==S.tok)return;cancelAudio();stopRec();const c=cur(),v=cardVoice(c);if(!$('#in').value.trim()){say('Say your answer first.',()=>{if(S?.hf&&tok===S.tok)hfListen(tok)},v);return}const w=answerText(c,pick(c,$('#in').value).sx);check(true);if(S.mode==='ok'){saySequence(['Correct.',w],()=>{if(S?.hf&&tok===S.tok)next()},v)}else{saySequence(['Not quite.',w,'Try again, or say next.'],()=>{if(S?.hf&&tok===S.tok){$('#in').value='';hfListen(tok)}},v)}}
+function hfJudge(tok){if(!S?.hf||tok!==S.tok||S.promptPending)return;cancelAudio();stopRec();const c=cur(),v=cardVoice(c);if(!$('#in').value.trim()){say('Say your answer first.',()=>{if(S?.hf&&tok===S.tok)hfListen(tok)},v);return}const w=answerText(c,pick(c,$('#in').value).sx);check(true);if(S.mode==='ok'){saySequence(['Correct.',w],()=>{if(S?.hf&&tok===S.tok)next()},v)}else{saySequence(['Not quite.',w,'Try again, or say next.'],()=>{if(S?.hf&&tok===S.tok){$('#in').value='';hfListen(tok)}},v)}}

@@ -62,7 +62,7 @@ const cur=()=>S.cs[S.q[0]];
 const TI=[["⏪","Past","#9b6bff"],["⏺","Present","#f2b24a","#1b1630"],["⏩","Future","#19c3c3","#1b1630"]],YI=[["＋","Say","#2fbf71","#1b1630"],["✕","Deny","#ff5d5d"],["?","Ask","#4c8dff"]];
 const tile=x=>`<div class="tile" style="background:${x[2]};color:${x[3]||"#fff"}"><b>${x[0]}</b>${x[1]}</div>`;
 const tiles=c=>`<div class="tiles">${c.dlg?"":tile(YI[c.y])}${tile(TI[c.t])}</div>`;
-function card(){if(S.hf){S.tok++;cancelAudio()}const c=cur(),L=Lx(c);S.tries=0;S.mode="ask";S.wh=S.names[S.q[0]];const th=!c.dlg&&D.table;
+function card(){if(S.hf){S.tok++;cancelAudio()}const c=cur(),L=Lx(c);S.tries=0;S.mode="ask";S.promptPending=false;S.wh=S.names[S.q[0]];const th=!c.dlg&&D.table;
  view(`<div class="top"><button class="back" onclick="goBack()">‹</button><span class="tag">${{lesson:"Simple tenses",exam:"Экзамен",dlg:"Диалог"}[S.m]}${L.own?" · моё слово":""}</span><button class="lnk" onclick="fix()">⚑ исправить</button><button class="lnk" onclick="D.table=!D.table;save();$('#tb')&&$('#tb').classList.toggle('hide')">таблица</button></div>
  <div class="card">${tiles(c)}<div class="tag" style="margin-top:12px">${c.dlg?"Ответь о себе (да или нет)":""}</div>
  <div class="task">${c.dlg?`<b>${esc(sent(c))}</b>`:`<b>${esc(S.wh)}</b> — ${esc(L.b)} ${esc(xs(L,c.k))}`}</div><div class="mk">${MK[c.t]}</div>

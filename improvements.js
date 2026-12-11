@@ -16,7 +16,7 @@ function restoreRoute(path){
  try{
   if(S?.hf||S?.paused)hfStop(1);clearPreloads();cancelAudio();stopRec();releaseWake();S=null;
   let route=path.at(-1)||'home';
-  if(route==='session'||route==='finish'){route=path.at(-2)||'home';history.replaceState({sfPath:path.slice(0,-1).concat(route)},'')}
+  if((route==='session'||route==='finish')&&path.length>1){history.back();return}
   ({home,lesson,words,exam,stats_,audio:audioSettings}[route]||home)();
  }finally{restoringRoute=false}
 }
@@ -31,10 +31,10 @@ function promptText(c){
  if(c.dlg)return sent(c);
  const L=Lx(c),phrase=[L.b,xs(L,c.k)].filter(Boolean).join(' ');
  const ref={I:'yourself',you:'the person you are talking to',he:'him',she:'her',we:'yourself and others',they:'them'}[c.k];
- const time=MK[c.t],pronoun=P[c.k].p;
+ const pronoun=P[c.k].p,time=MK[c.t];
  if(c.y===0)return `How would you say this about ${ref} ${time}: ${phrase}? Use ${pronoun}.`;
- if(c.y===1)return `How would you say this did not apply to ${ref} ${time}: ${phrase}? Use ${pronoun}.`.replace('did not apply',c.t===0?'did not happen':c.t===1?'is not a habit':'is not planned');
- return `How would you ask a question about ${ref} ${time}? Use ${pronoun} and ${phrase}.`;
+ if(c.y===1)return `How would you say the opposite about ${ref} ${time}: ${phrase}? Make it negative. Use ${pronoun}.`;
+ return `How would you ask about ${ref} ${time}? Use ${pronoun} and ${phrase}.`;
 }
 function answerText(c,sx=sl(c)){let s=sx.map(x=>x.w).join(' ');if(c.t===0&&c.y===0&&Lx(c).b==='read'&&!/\byesterday$/i.test(s))s+=' yesterday';return cap(s)+(c.dlg?'.':c.y===2?'?':'.')}
 function hash(s){let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return h>>>0}
