@@ -91,7 +91,7 @@ async function warmAudio(){const el=$('#audioStatus');if(config.engine!=='kokoro
 function say(t,cb,v=activeVoice()){
  cancelAudio();const epoch=audioEpoch;let finished=false;
  const done=()=>{if(finished||epoch!==audioEpoch)return;finished=true;cb?.()};
- const fallback=()=>{if(epoch===audioEpoch)systemSay(t,v,done)};
+ const fallback=()=>{if(epoch===audioEpoch)systemSay(t,v,done,config.engine!=='system')};
  if(config.engine!=='kokoro'){fallback();return}
  const el=$('#audioStatus'),ml=$('#ml');if(el)el.textContent='Kokoro: подготовка аудио…';if(ml&&S?.hf)ml.textContent='Kokoro: подготовка аудио…';
  getClip(t,v,100).then(b=>{
@@ -100,7 +100,7 @@ function say(t,cb,v=activeVoice()){
   const dispose=()=>{URL.revokeObjectURL(url);if(currentAudio===a)currentAudio=null};
   a.onended=()=>{dispose();done()};a.onerror=()=>{dispose();fallback()};
   a.play().then(()=>{if(epoch!==audioEpoch)return;if(el?.isConnected)el.textContent='Kokoro: воспроизведение';if(ml?.isConnected&&S?.hf)ml.textContent='Слушай…'}).catch(()=>{dispose();fallback()});
- }).catch(()=>{if(epoch===audioEpoch){if(el?.isConnected)el.textContent='Kokoro недоступен — системный голос';fallback()}});
+ }).catch(()=>{if(epoch===audioEpoch){if(el?.isConnected)el.textContent='Kokoro недоступен — локальный системный голос';fallback()}});
 }
 function saySequence(parts,cb,v){const play=i=>{if(i>=parts.length){cb?.();return}say(parts[i],()=>play(i+1),v)};play(0)}
 

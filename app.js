@@ -120,11 +120,11 @@ function addW(){if(!dr)return;if(D.lex.some(l=>l.own&&l.b==dr.b&&l.x==dr.x)){$("
  D.lex.push(dr);save();words();$("#ad").textContent="Добавлено — появится в сессиях и диалоге ✓"}
 function delW(i){if(!confirm("Удалить слово и его карточки?"))return;D.lex[i].own=0;D.cards=D.cards.filter(c=>c.lx!=i);save();words()}
 function addN(){const n=$("#nn").value.trim(),g=$("#ng").value;if(!n)return;const all=[...D.names.he,...D.names.she].map(x=>x.toLowerCase());if(!all.includes(n.toLowerCase())){D.names[g].push(cap(n));save()}words()}
-function mic(){if(asrEngine()==="whisper"){const b=$("#mic");b.onclick=()=>{if(localCapture)finishLocalManual();else startLocalRecognition(null,false)};return}const SR=window.SpeechRecognition||window.webkitSpeechRecognition,b=$("#mic"),l=$("#ml");
+function mic(){if(isWhisperEngine()){const b=$("#mic");b.onclick=()=>{if(localCapture)finishLocalManual();else startLocalRecognition(null,false)};return}const SR=window.SpeechRecognition||window.webkitSpeechRecognition,b=$("#mic"),l=$("#ml");
  if(!SR){b.style.opacity=.4;l.textContent="Голос тут не поддерживается — пиши текстом";return}
  b.onclick=()=>{if(ron){try{rec.stop()}catch(e){}return}
   try{rec=new SR();rec.lang="en-US";rec.interimResults=true;rec.continuous=false;
    rec.onresult=e=>{$("#in").value=[...e.results].map(x=>x[0].transcript).join(" ")};
    rec.onend=()=>{ron=false;b.classList.remove("rec");if($("#in").value)l.textContent="Проверь текст и нажми «Проверить»"};
-   rec.onerror=()=>{ron=false;b.classList.remove("rec");l.textContent="Не расслышал — ещё раз"};
-   rec.start();ron=true;b.classList.add("rec");l.textContent="Слушаю… нажми, чтобы закончить"}catch(e){}}}
+   rec.onerror=e=>{ron=false;b.classList.remove("rec");l.textContent="Распознавание: "+(e.error||"не расслышал")};
+   configureNativeRecognition(rec);rec.start();ron=true;b.classList.add("rec");l.textContent="Слушаю… нажми, чтобы закончить"}catch(e){ron=false;l.textContent=String(e.message||e)}}}

@@ -1,20 +1,30 @@
 // Local speech engine. Audio never leaves this worker; no silent cloud fallback.
 let asrWorker=null,asrSeq=0,asrJobs=new Map(),asrPrepared=false,asrPreparing=null,asrStatus='Модель ещё не проверена',asrPercent=0,asrFiles=new Map();
 let localCapture=null,localGeneration=0;
-function asrEngine(){return localStorage.getItem('sf-asr-engine')==='whisper'?'whisper':'system'}
-function setAsrEngine(v){localStorage.setItem('sf-asr-engine',v==='whisper'?'whisper':'system');refreshOfflineSettings()}
+function asrEngine(){const v=localStorage.getItem('sf-asr-engine');return ['whisper','base','native','system'].includes(v)?v:'system'}
+function isWhisperEngine(){return ['whisper','base'].includes(asrEngine())}
+function setAsrEngine(v){if(v!==asrEngine()){if(asrPreparing){asrStatus='Дождись завершения текущей загрузки';refreshOfflineSettings();return}if(asrWorker)asrFail(Error('Движок изменён'));asrPrepared=false;asrPercent=0;asrFiles.clear();localStorage.setItem('sf-asr-engine',['whisper','base','native','system'].includes(v)?v:'system');asrStatus='Движок ещё не проверен';}refreshOfflineSettings()}
+function configureNativeRecognition(r){if(asrEngine()!=='native')return;if(!('processLocally' in r))throw Error('Браузер не поддерживает локальное распознавание. Выбери Whisper.');r.processLocally=true;}
+async function prepareSelectedAsr(){
+ if(isWhisperEngine())return prepareWhisper();
+ if(asrEngine()==='system'){asrStatus='Системное распознавание может использовать сеть';asrPercent=0;renderAsr();return}
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR||typeof SR.available!=='function'||typeof SR.install!=='function'||!('processLocally' in SR.prototype)){asrStatus='Локальный движок не поддерживается этим браузером. Выбери Whisper.';asrPercent=0;renderAsr();return}
+ const selected=asrEngine(),opts={langs:['en-US'],processLocally:true};asrStatus='Проверка английского пакета…';asrPercent=0;renderAsr();
+ try{let a=await SR.available(opts);if(a==='downloadable'||a==='downloading'){if(asrEngine()!==selected)return;asrStatus='Загрузка английского пакета…';renderAsr();await SR.install(opts);a=await SR.available(opts)}if(asrEngine()!==selected)return;asrPercent=a==='available'?100:0;asrStatus=a==='available'?'Английский пакет готов · локальное распознавание':'Английский пакет недоступен: '+a+' · выбери Whisper';renderAsr()}catch(e){if(asrEngine()===selected){asrStatus='Локальный движок: '+String(e.message||e);renderAsr()}}
+}
 function renderAsr(){const el=$('#asrStatus'),bar=$('#asrProgress');if(el)el.textContent=asrStatus;if(bar)bar.value=asrPercent}
 function asrFail(e){if(asrWorker)asrWorker.terminate();asrWorker=null;asrPrepared=false;for(const j of asrJobs.values()){clearTimeout(j.timer);j.reject(e)}asrJobs.clear()}
-function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=2.4',location.href),{type:'module'});
+function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=2.5',location.href),{type:'module'});
  asrWorker.onerror=e=>asrFail(Error(e.message||'Whisper worker error'));
  asrWorker.onmessage=e=>{const m=e.data;if(m.type==='progress'){if(m.file&&m.total>0)asrFiles.set(m.file,[m.loaded||0,m.total]);const a=[...asrFiles.values()];if(a.length)asrPercent=Math.min(99,Math.round(a.reduce((s,x)=>s+x[0],0)/a.reduce((s,x)=>s+x[1],0)*100));asrStatus='Whisper: '+(m.file||m.status||'подготовка')+' · '+asrPercent+'%';renderAsr();return}
  const j=asrJobs.get(m.id);if(!j)return;clearTimeout(j.timer);asrJobs.delete(m.id);m.error?j.reject(Error(m.error)):j.resolve(m)};
  return asrWorker
 }
-function asrRequest(type,audio){return new Promise((resolve,reject)=>{const id=++asrSeq;let w;try{w=getAsrWorker()}catch(e){reject(e);return}const timer=setTimeout(()=>asrFail(Error('Whisper timeout')),240000);asrJobs.set(id,{resolve,reject,timer});try{w.postMessage({id,type,audio},audio?[audio.buffer]:[])}catch(e){clearTimeout(timer);asrJobs.delete(id);reject(e)}})}
+function asrRequest(type,audio){return new Promise((resolve,reject)=>{const id=++asrSeq;let w;try{w=getAsrWorker()}catch(e){reject(e);return}const timer=setTimeout(()=>asrFail(Error('Whisper timeout')),240000);asrJobs.set(id,{resolve,reject,timer});try{w.postMessage({id,type,audio,model:asrEngine()==='base'?'base':'tiny'},audio?[audio.buffer]:[])}catch(e){clearTimeout(timer);asrJobs.delete(id);reject(e)}})}
 function prepareWhisper(){if(asrPrepared)return Promise.resolve(true);if(asrPreparing)return asrPreparing;
  asrStatus='Загрузка модели и проверка запуска…';asrPercent=0;asrFiles.clear();renderAsr();
- asrPreparing=asrRequest('prepare').then(()=>{asrPrepared=true;asrPercent=100;asrStatus='Whisper готов ✓ · проверь работу без сети';renderAsr();return true}).catch(e=>{asrStatus='Ошибка Whisper: '+String(e.message||e);renderAsr();return false}).finally(()=>{asrPreparing=null});return asrPreparing}
+ asrPreparing=asrRequest('prepare').then(()=>{asrPrepared=true;asrPercent=100;asrStatus='Whisper '+(asrEngine()==='base'?'Base':'Tiny')+' готов ✓ · проверь работу без сети';renderAsr();return true}).catch(e=>{asrStatus='Ошибка Whisper: '+String(e.message||e);renderAsr();return false}).finally(()=>{asrPreparing=null});return asrPreparing}
 function refreshOfflineSettings(){const s=$('#asrEngine');if(s)s.value=asrEngine();renderAsr();renderPack();scanPack()}
 function stopLocalRecognition(){localGeneration++;const c=localCapture;localCapture=null;if(c){c.stream?.getTracks().forEach(t=>t.stop());try{c.node?.disconnect();c.source?.disconnect();c.mute?.disconnect();c.ctx?.close()}catch(e){}}ron=false}
 function downsample(frames,rate){let len=frames.reduce((n,f)=>n+f.length,0),x=new Float32Array(len),off=0;for(const f of frames){x.set(f,off);off+=f.length}if(rate===16000)return x;const ratio=rate/16000,y=new Float32Array(Math.floor(x.length/ratio));for(let i=0;i<y.length;i++){const a=Math.floor(i*ratio),b=Math.max(a+1,Math.min(x.length,Math.floor((i+1)*ratio)));let sum=0;for(let j=a;j<b;j++)sum+=x[j];y[i]=sum/(b-a)}return y}
@@ -41,7 +51,7 @@ function finishLocalManual(){const c=localCapture;if(!c)return;c.finishing=true;
 // Portable binary audio package: length-prefixed JSON manifest, then WAV files.
 const PACK_MAGIC='SFAUDIO1';let packRun=0,packBusy=false,packMessage='Проверяю кеш…',packReady=0,packTotal=0,packBytes=0,packScan=0;
 function packEntries(){const result=new Map();const cards=D.cards.filter(c=>Lx(c));for(const c of cards){const v=cardVoice(c);for(const t of cardClips(c))result.set(clipKey(t,v),{t,v});}const voices=new Set(cards.map(cardVoice));for(const v of voices)for(const t of FEEDBACK)result.set(clipKey(t,v),{t,v});return result}
-function renderPack(){const el=$('#packStatus'),bar=$('#packProgress');if(el)el.textContent=packMessage;if(bar)bar.value=packTotal?100*packReady/packTotal:0}
+function renderPack(){const el=$('#packStatus'),bar=$('#packProgress');if(el)el.textContent=packMessage;if(bar)bar.value=packTotal?100*packReady/packTotal:0;const s=$('#summary-packs');if(s)s.textContent=packTotal?packReady+' / '+packTotal+' аудиофайлов':'Подготовка и перенос аудио'}
 function packStatus(s){packMessage=s;renderPack()}
 async function scanPack(){if(packBusy||!$('#packStatus'))return;const scan=++packScan,entries=packEntries();let n=0,bytes=0;packTotal=entries.size;try{const c=await caches.open(CLIPS);for(const k of entries.keys()){const r=await c.match(clipURL(k));if(r){n++;const size=Number(r.headers.get('Content-Length'));if(size)bytes+=size}}if(scan!==packScan||packBusy)return;packReady=n;packBytes=bytes;packStatus('Готово '+n+' из '+packTotal+' аудиофайлов · '+D.cards.length+' карточек')}catch(e){if(scan===packScan)packStatus('Кеш недоступен: '+e.message)}}
 async function generatePack(){if(packBusy)return;if(config.engine!=='kokoro'){packStatus('Выбери Kokoro в настройках');return}const run=++packRun;packScan++;packBusy=true;const entries=packEntries();packReady=0;packTotal=entries.size;packStatus('Подготовка аудио…');try{await navigator.storage?.persist?.();for(const [k,{t,v}] of entries){if(run!==packRun)break;const old=await diskGet(k);if(!old){const b=await getClip(t,v,80);if(run!==packRun)break;await diskPut(k,b)}packReady++;packStatus('Готово '+packReady+'/'+packTotal+' · '+t)}if(run===packRun)packStatus('Аудиопакет готов ✓ · '+packReady+'/'+packTotal)}catch(e){packStatus('Остановлено: '+String(e.message||e))}finally{packBusy=false;renderPack()}}
