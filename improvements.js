@@ -29,7 +29,14 @@ let queue=[],serial=0,workerCooldown=0,windowVersion=0,cacheWriteCount=0;
 const ttsPool=new Set();let poolWarm=false,poolCap=12;
 function ttsThreads(){try{const n=Number(localStorage.getItem('sf-tts-threads'));if([1,2,4,8,12].includes(n))return n}catch(e){}return /Android|iPhone|iPad/i.test(navigator.userAgent||'')?2:4}
 function setTtsThreads(v){const n=Number(v);if(![1,2,4,8,12].includes(n))return;try{localStorage.setItem('sf-tts-threads',String(n))}catch(e){}poolCap=12;workerCooldown=0;trimPool();pump();renderTtsPool()}
-function poolLimit(){return Math.min(ttsThreads(),poolCap,poolWarm?12:1)}
+function lessonAudioActive(){return !!(S&&$('#in')&&S.q?.length)}
+function poolLimit(){return Math.min(ttsThreads(),poolCap,poolWarm?12:1,lessonAudioActive()?1:12)}
+function prioritizeLessonAudio(){
+ if(!lessonAudioActive())return;
+ const ordered=[...ttsPool].sort((a,b)=>(b.job?.priority??-1)-(a.job?.priority??-1));
+ for(const slot of ordered.slice(1)){const j=slot.job;if(j){clearTimeout(j.timer);queue.push(j)}slot.job=null;slot.worker.terminate();ttsPool.delete(slot)}
+ renderTtsPool();
+}
 function renderTtsPool(){const el=$('#ttsPoolStatus');if(el)el.textContent='Потоки: '+[...ttsPool].filter(s=>s.job).length+' / '+ttsThreads()+(poolCap<ttsThreads()?' · ограничено до '+poolCap+' после сбоя':'')+' · очередь '+queue.length}
 function trimPool(){const max=poolLimit();for(const slot of [...ttsPool].reverse()){if(ttsPool.size<=max)break;if(!slot.job){slot.worker.terminate();ttsPool.delete(slot)}}}
 
@@ -78,7 +85,7 @@ async function diskPut(k,b){if(!("caches" in window))throw Error("Cache Storage 
 function getClip(t,v,priority=1){
  const rate=config.rate,k=clipKey(t,v,rate);
  if(memoryClips.has(k)){const b=memoryClips.get(k);remember(k,b);return Promise.resolve(b)}
- if(jobs.has(k)){const j=jobs.get(k);j.priority=Math.max(j.priority,priority);return j.promise}
+ if(jobs.has(k)){const j=jobs.get(k);j.priority=Math.max(j.priority,priority);pump();return j.promise}
  let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});
  const j={id:++serial,k,t,v,rate,priority,promise,resolve,reject,cancelled:false};
  jobs.set(k,j);
@@ -101,6 +108,7 @@ function createSlot(){
  };return slot;
 }
 function pump(){
+ prioritizeLessonAudio();
  if(!queue.length||window.sfAsrBusy){renderTtsPool();return}
  if(Date.now()<workerCooldown){rejectQueued(Error('Kokoro unavailable'));renderTtsPool();return}
  queue.sort((a,b)=>b.priority-a.priority||a.id-b.id);
@@ -117,6 +125,7 @@ function clearPreloads(keep=new Set()){
 }
 function cardClips(c){return c.dlg?[promptText(c),answerText(c,build(c.t,0,'I',Lx(c))),answerText(c,build(c.t,1,'I',Lx(c)))]:[promptText(c),...answerVariants(c).map(s=>answerText(c,s))]}
 function prepareWindow(){
+ prioritizeLessonAudio();
  if(config.engine!=='kokoro'||!S?.q.length){clearPreloads();return}
  const cards=S.q.slice(0,5).map(i=>S.cs[i]),keep=new Set();
  cards.forEach(c=>cardClips(c).forEach(t=>keep.add(clipKey(t,cardVoice(c)))));
@@ -140,7 +149,7 @@ function say(t,cb,v=activeVoice()){
   a.play().then(()=>{if(epoch!==audioEpoch)return;if(el?.isConnected)el.textContent='Kokoro: воспроизведение';if(ml?.isConnected&&S?.hf)ml.textContent='Слушай…'}).catch(()=>{dispose();fallback()});
  }).catch(()=>{if(epoch===audioEpoch){if(el?.isConnected)el.textContent='Kokoro недоступен — локальный системный голос';fallback()}});
 }
-function saySequence(parts,cb,v){const play=i=>{if(i>=parts.length){cb?.();return}say(parts[i],()=>play(i+1),v)};play(0)}
+function saySequence(parts,cb,v){if(config.engine==='kokoro')for(const t of parts)getClip(t,v,99).catch(()=>{});const play=i=>{if(i>=parts.length){cb?.();return}say(parts[i],()=>play(i+1),v)};play(0)}
 
 // Boot from the saved route, or safely return from a stale session after reload.
 const initialPath=history.state?.sfPath||['home'];

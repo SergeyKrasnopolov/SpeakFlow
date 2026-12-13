@@ -71,13 +71,13 @@ function card(){if(S.hf){S.tok++;cancelAudio()}const c=cur(),L=Lx(c);S.tries=0;S
  ${S.hf?'<div class="row"><button class="btn g" onclick="hfPause()">⏸ Пауза</button><button class="btn g" onclick="hfRepeat()">🔊 Повторить</button></div><div class="mk" style="margin-top:8px">Скажи ответ, затем “Check my answer”. Паузы не проверяют ответ.</div>':S.paused?'<div class="row"><button class="btn" onclick="hfResume()">▶ Продолжить без рук</button></div>':""}<div class="iw"><input id="in" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Скажи в микрофон или напиши…"><button class="er" onclick="erase()" aria-label="Стереть">✕</button></div>
  <div id="fb"></div><div class="row" id="act"></div>
  <div class="micwrap"><button class="mic" id="mic" aria-label="Говорить">🎤</button><div class="tag" id="ml">Нажми и говори</div></div><div class="mk" id="bufferStatus" role="status" style="text-align:center;margin-top:8px"></div>`,1,null,"session");
- $("#in").addEventListener("keydown",e=>{if(e.key==="Enter")check()});acts();mic();prog();prepareWindow();if(S.hf)hfRun()}
+ $("#in").addEventListener("keydown",e=>{if(e.key==="Enter")check()});acts();mic();prog();if(S.hf)hfRun();prepareWindow()}
 function fix(){const c=cur(),a=prompt("Как правильно сказать? (сохраню как допустимый вариант)",c.dlg?"":sent(c));if(!a||!a.trim())return;
  (D.alt[key(c)]=D.alt[key(c)]||[]).push(norm(a));save();$("#fb").innerHTML='<div class="msg ok">Вариант принят: засчитаю его как верный</div>'}
 function erase(){if(S.hf){hfRetry();return}stopRec();$("#in").value="";if(S.mode!="ok")$("#fb").innerHTML="";$("#ml").textContent="Стёрто — диктуй снова";$("#in").focus()}
 function acts(){$("#act").innerHTML=S.mode=="ok"?`<button class="btn" onclick="next()">Дальше →</button>`:S.tries>=2?`<button class="btn g" onclick="skip()">Пропустить</button><button class="btn g" onclick="reveal()">Показать</button><button class="btn" onclick="erase()">Ещё раз</button>`:`<button class="btn" onclick="check()">Проверить</button>`}
 function pick(c,v){if(c.dlg){const A=build(c.t,0,"I",Lx(c)),B=build(c.t,1,"I",Lx(c)),a=diff(A,v),b=diff(B,v);return a.bad.length<=b.bad.length?{sx:A,d:a}:{sx:B,d:b}}const marker=MK[c.t].toLowerCase(),n=norm(v);let best=null;for(const sx of answerVariants(c)){const expected=norm(sx.map(s=>s.w).join(" "));const short=n.endsWith(" "+marker)&&!expected.endsWith(" "+marker)?n.slice(0,-marker.length-1):n;const d=diff(sx,short);if(!best||d.bad.length<best.d.bad.length)best={sx,d};if(!d.bad.length)break}return best}
-function check(silent=false){if(S.hf&&!silent){hfJudge(S.tok);return}const c=cur(),v=visibleSpeech($("#in").value);$("#in").value=v;if(!v.trim()||S.mode=="ok")return;stopRec();
+function check(silent=false){if(!silent&&finishSpeechForCheck())return;if(S.hf&&!silent){hfJudge(S.tok);return}const c=cur(),v=visibleSpeech($("#in").value);$("#in").value=v;if(!v.trim()||S.mode=="ok")return;stopRec();
  const{sx,d}=pick(c,v),fb=$("#fb"),al=(D.alt[key(c)]||[]).includes(norm(v));
  if(!d.bad.length||al){if(S.tries==0&&c.st!="bad"){c.st="ok";if(S.m=="lesson")c.s="l"}S.mode="ok";fb.innerHTML=`<div class="msg ok">Верно ✓</div>`+chips(sx)+variantButtons(c,sx);if(!silent)saySequence(al?[v]:feedbackAnswers(c,sx),null,cardVoice(c))}
  else{S.tries++;if(c.st!="bad"){c.st="bad";c.e++;if(S.m=="exam"&&c.s=="l")c.s="a"}fb.innerHTML=`<div class="msg bad">${d.same?"Слова верные, но порядок другой":"Проверь: "+[...new Set(d.bad)].join(", ")}</div>`+chips(sx,d.marks)}
@@ -120,11 +120,10 @@ function addW(){if(!dr)return;if(D.lex.some(l=>l.own&&l.b==dr.b&&l.x==dr.x)){$("
  D.lex.push(dr);save();words();$("#ad").textContent="Добавлено — появится в сессиях и диалоге ✓"}
 function delW(i){if(!confirm("Удалить слово и его карточки?"))return;D.lex[i].own=0;D.cards=D.cards.filter(c=>c.lx!=i);save();words()}
 function addN(){const n=$("#nn").value.trim(),g=$("#ng").value;if(!n)return;const all=[...D.names.he,...D.names.she].map(x=>x.toLowerCase());if(!all.includes(n.toLowerCase())){D.names[g].push(cap(n));save()}words()}
-function mic(){if(isWhisperEngine()){const b=$("#mic");b.onclick=()=>{if(localCapture)finishLocalManual();else startLocalRecognition(null,false)};return}const SR=window.SpeechRecognition||window.webkitSpeechRecognition,b=$("#mic"),l=$("#ml");
+function mic(){
+ const b=$("#mic"),l=$("#ml");
+ if(isWhisperEngine()){b.onclick=()=>{if(localCapture)finishLocalManual();else if(localStarting){stopRec();l.textContent="Микрофон остановлен"}else startLocalRecognition(null,false)};return}
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR){b.style.opacity=.4;l.textContent="Голос тут не поддерживается — пиши текстом";return}
- b.onclick=()=>{if(ron){try{rec.stop()}catch(e){}return}
-  try{rec=new SR();rec.lang="en-US";rec.interimResults=true;rec.continuous=false;
-   rec.onresult=e=>{if($("#in"))$("#in").value=visibleSpeech([...e.results].map(x=>x[0].transcript).join(" "))};
-   rec.onend=()=>{ron=false;b.classList.remove("rec");if($("#in").value)l.textContent="Проверь текст и нажми «Проверить»"};
-   rec.onerror=e=>{ron=false;b.classList.remove("rec");l.textContent="Распознавание: "+(e.error||"не расслышал")};
-   configureNativeRecognition(rec);rec.start();ron=true;b.classList.add("rec");l.textContent="Слушаю… нажми, чтобы закончить"}catch(e){ron=false;l.textContent=String(e.message||e)}}}
+ b.onclick=()=>{if(rec){rec.sfFinish?.(false);return}cancelAudio();stopRec();startBrowserRecognition(null,false)};
+}

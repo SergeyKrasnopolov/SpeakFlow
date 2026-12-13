@@ -1,6 +1,6 @@
 // Local speech engine. Audio never leaves this worker; no silent cloud fallback.
 let asrWorker=null,asrSeq=0,asrJobs=new Map(),asrPrepared=false,asrPreparing=null,asrStatus='Модель ещё не проверена',asrPercent=0,asrFiles=new Map();
-let localCapture=null,localGeneration=0;
+let localCapture=null,localGeneration=0,localStarting=false;
 function asrEngine(){const v=localStorage.getItem('sf-asr-engine');return ['whisper','base','native','system'].includes(v)?v:'system'}
 function isWhisperEngine(){return ['whisper','base'].includes(asrEngine())}
 function setAsrEngine(v){if(v!==asrEngine()){if(asrPreparing){asrStatus='Дождись завершения текущей загрузки';refreshOfflineSettings();return}if(asrWorker)asrFail(Error('Движок изменён'));asrPrepared=false;asrPercent=0;asrFiles.clear();localStorage.setItem('sf-asr-engine',['whisper','base','native','system'].includes(v)?v:'system');asrStatus='Движок ещё не проверен';}refreshOfflineSettings()}
@@ -15,7 +15,7 @@ async function prepareSelectedAsr(){
 }
 function renderAsr(){const el=$('#asrStatus'),bar=$('#asrProgress');if(el)el.textContent=asrStatus;if(bar)bar.value=asrPercent}
 function asrFail(e){if(asrWorker)asrWorker.terminate();asrWorker=null;asrPrepared=false;for(const j of asrJobs.values()){clearTimeout(j.timer);j.reject(e)}asrJobs.clear()}
-function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=2.7',location.href),{type:'module'});
+function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=2.8',location.href),{type:'module'});
  asrWorker.onerror=e=>asrFail(Error(e.message||'Whisper worker error'));
  asrWorker.onmessage=e=>{const m=e.data;if(m.type==='progress'){if(m.file&&m.total>0)asrFiles.set(m.file,[m.loaded||0,m.total]);const a=[...asrFiles.values()];if(a.length)asrPercent=Math.min(99,Math.round(a.reduce((s,x)=>s+x[0],0)/a.reduce((s,x)=>s+x[1],0)*100));asrStatus='Whisper: '+(m.file||m.status||'подготовка')+' · '+asrPercent+'%';renderAsr();return}
  const j=asrJobs.get(m.id);if(!j)return;clearTimeout(j.timer);asrJobs.delete(m.id);m.error?j.reject(Error(m.error)):j.resolve(m)};
@@ -26,27 +26,28 @@ function prepareWhisper(){if(asrPrepared)return Promise.resolve(true);if(asrPrep
  asrStatus='Загрузка модели и проверка запуска…';asrPercent=0;asrFiles.clear();renderAsr();
  asrPreparing=asrRequest('prepare').then(()=>{asrPrepared=true;asrPercent=100;asrStatus='Whisper '+(asrEngine()==='base'?'Base':'Tiny')+' готов ✓ · проверь работу без сети';renderAsr();return true}).catch(e=>{asrStatus='Ошибка Whisper: '+String(e.message||e);renderAsr();return false}).finally(()=>{asrPreparing=null});return asrPreparing}
 function refreshOfflineSettings(){const s=$('#asrEngine');if(s)s.value=asrEngine();renderAsr();renderPack();scanPack()}
-function stopLocalRecognition(){localGeneration++;const c=localCapture;localCapture=null;if(c){c.stream?.getTracks().forEach(t=>t.stop());try{c.node?.disconnect();c.source?.disconnect();c.mute?.disconnect();c.ctx?.close()}catch(e){}}ron=false}
+function stopLocalRecognition(){localGeneration++;localStarting=false;const c=localCapture;localCapture=null;if(c){c.stream?.getTracks().forEach(t=>t.stop());try{c.node?.disconnect();c.source?.disconnect();c.mute?.disconnect();c.ctx?.close()}catch(e){}}ron=false}
 function downsample(frames,rate){let len=frames.reduce((n,f)=>n+f.length,0),x=new Float32Array(len),off=0;for(const f of frames){x.set(f,off);off+=f.length}if(rate===16000)return x;const ratio=rate/16000,y=new Float32Array(Math.floor(x.length/ratio));for(let i=0;i<y.length;i++){const a=Math.floor(i*ratio),b=Math.max(a+1,Math.min(x.length,Math.floor((i+1)*ratio)));let sum=0;for(let j=a;j<b;j++)sum+=x[j];y[i]=sum/(b-a)}return y}
 function validCapture(c){return localCapture===c&&c.gen===localGeneration&&(!c.hf||S?.hf&&S.tok===c.tok)}
 function localLabel(s){const el=$('#ml');if(el)el.textContent=s}
 function drainLocal(c){if(c.busy||!validCapture(c)||!c.queue.length)return;c.busy=true;window.sfAsrBusy=true;const x=c.queue.shift();localLabel('Whisper: распознаю… можешь продолжать говорить');
  asrRequest('transcribe',x).then(r=>{if(!validCapture(c))return;let t=String(r.text||'').trim().replace(/\[(?:BLANK_AUDIO|MUSIC|INAUDIBLE)\]/gi,'').trim();if(!t||/^(?:thank you(?: for watching)?|you|bye)[.!?]*$/i.test(t)&&c.lastSpeechMs<300)return;
- const input=$('#in');if(!input)return;if(input.value!==c.shown)c.raw=input.value;const all=[c.raw,t].filter(Boolean).join(' ');c.raw=all;c.shown=visibleSpeech(all);input.value=c.shown;if(c.hf){const p=splitCommand(all);if(p.cmd){input.value=p.answer;stopRec();hfCommand(p.cmd,c.tok);return}}
- }).catch(e=>{if(validCapture(c)){if(c.hf)hfPause();else stopRec();localLabel('Whisper: '+String(e.message||e))}}).finally(()=>{c.busy=false;window.sfAsrBusy=false;pump();if(validCapture(c)){if(c.queue.length)drainLocal(c);else if(c.finishing){stopRec();localLabel('Распознано · проверь ответ')}else localLabel('Whisper · слушаю… скажи “Check my answer”')}});
+ const input=$('#in');if(!input)return;if(input.value!==c.shown)c.raw=input.value;const all=[c.raw,t].filter(Boolean).join(' ');c.raw=all;c.shown=visibleSpeech(all);input.value=c.shown;const p=splitCommand(all);if(p.cmd&&(c.hf||p.cmd==='check')){input.value=p.answer;stopRec();if(c.hf)hfCommand(p.cmd,c.tok);else check();return}
+ }).catch(e=>{if(validCapture(c)){if(c.hf)hfPause();else stopRec();localLabel('Whisper: '+String(e.message||e))}}).finally(()=>{c.busy=false;window.sfAsrBusy=false;if(validCapture(c)){if(c.queue.length){drainLocal(c);return}if(c.finishing){finishLocalCapture(c)}else localLabel(c.hf?'Whisper · слушаю… скажи “Check my answer”':'Whisper · слушаю…')}pump()});
 }
 function flushLocal(c){if(c.frames.length&&c.speechMs>=180){const a=downsample(c.frames,c.ctx.sampleRate);c.lastSpeechMs=c.speechMs;if(c.queue.length<8)c.queue.push(a);else localLabel('Whisper не успевает — говори медленнее')}c.frames=[];c.speechMs=0;c.quiet=0;c.started=false;drainLocal(c)}
-async function startLocalRecognition(tok,hf){stopRec();const gen=++localGeneration;localLabel('Whisper: подготовка модели…');const ok=await prepareWhisper();if(gen!==localGeneration||hf&&(!S?.hf||S.tok!==tok))return;if(!ok){if(hf)hfPause();localLabel(asrStatus);return}
+async function startLocalRecognition(tok,hf){if(!hf)cancelAudio();stopRec();const gen=++localGeneration;localStarting=true;prioritizeLessonAudio();localLabel('Whisper: подготовка модели…');const ok=await prepareWhisper();if(gen!==localGeneration||hf&&(!S?.hf||S.tok!==tok))return;if(!ok){localStarting=false;if(hf)hfPause();localLabel(asrStatus);return}
  let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});if(gen!==localGeneration){stream.getTracks().forEach(t=>t.stop());return}
  const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC();await ctx.resume();if(gen!==localGeneration){stream.getTracks().forEach(t=>t.stop());ctx.close();return}
  const source=ctx.createMediaStreamSource(stream),node=ctx.createScriptProcessor(4096,1,1),mute=ctx.createGain();mute.gain.value=0;
- const c={gen,tok,hf,stream,ctx,source,node,mute,frames:[],pre:[],queue:[],started:false,speechMs:0,quiet:0,busy:false,finishing:false,lastSpeechMs:0,raw:$('#in')?.value.trim()||'',shown:$('#in')?.value||''};localCapture=c;
+ const c={gen,tok,hf,stream,ctx,source,node,mute,frames:[],pre:[],queue:[],started:false,speechMs:0,quiet:0,busy:false,finishing:false,lastSpeechMs:0,raw:$('#in')?.value.trim()||'',shown:$('#in')?.value||''};localCapture=c;localStarting=false;
  node.onaudioprocess=e=>{if(!validCapture(c)||c.finishing)return;const f=new Float32Array(e.inputBuffer.getChannelData(0));let energy=0;for(const v of f)energy+=v*v;const ms=f.length/ctx.sampleRate*1000,loud=Math.sqrt(energy/f.length)>0.012;
  if(!c.started){c.pre.push(f);while(c.pre.length>3)c.pre.shift();if(!loud)return;c.started=true;c.frames=c.pre.slice();c.pre=[];c.speechMs=ms;c.quiet=0}else{c.frames.push(f);if(loud){c.speechMs+=ms;c.quiet=0}else c.quiet+=ms}
- if(c.quiet>=950||c.frames.length*ms>=12000)flushLocal(c)};
- source.connect(node);node.connect(mute);mute.connect(ctx.destination);ron=true;$('#mic')?.classList.add('rec');if(hf)$('#mic').onclick=()=>{if(c.busy||c.queue.length||c.started){localLabel('Дождись завершения распознавания');flushLocal(c);return}hfJudge(tok)};localLabel(hf?'Whisper · слушаю… скажи “Check my answer”':'Whisper · говори, нажми микрофон для завершения');
- }catch(e){stream?.getTracks().forEach(t=>t.stop());if(gen!==localGeneration)return;if(hf)hfPause();else stopRec();localLabel('Микрофон: '+String(e.message||e))}}
-function finishLocalManual(){const c=localCapture;if(!c)return;c.finishing=true;flushLocal(c);if(!c.busy&&!c.queue.length){stopRec();localLabel('Распознано · проверь ответ')}}
+ if(c.quiet>=600||c.frames.length*ms>=12000)flushLocal(c)};
+ source.connect(node);node.connect(mute);mute.connect(ctx.destination);ron=true;$('#mic')?.classList.add('rec');if(hf)$('#mic').onclick=()=>finishLocalManual(true);localLabel(hf?'Whisper · слушаю… скажи “Check my answer”':'Whisper · говори, нажми микрофон для завершения');
+ }catch(e){stream?.getTracks().forEach(t=>t.stop());if(gen!==localGeneration)return;localStarting=false;if(hf)hfPause();else stopRec();localLabel('Микрофон: '+String(e.message||e))}}
+function finishLocalCapture(c){if(!validCapture(c))return;const shouldCheck=c.checkAfter,hf=c.hf,tok=c.tok;stopRec();if(shouldCheck){if(hf)hfJudge(tok);else check()}else localLabel('Распознано · проверь ответ')}
+function finishLocalManual(checkAfter=false){const c=localCapture;if(!c)return;c.finishing=true;c.checkAfter=!!(c.checkAfter||checkAfter);localLabel('Завершаю распознавание…');flushLocal(c);if(!c.busy&&!c.queue.length)finishLocalCapture(c)}
 
 // Portable binary audio package: length-prefixed JSON manifest, then WAV files.
 const PACK_MAGIC='SFAUDIO1';let packRun=0,packBusy=false,packMessage='Проверяю кеш…',packReady=0,packTotal=0,packBytes=0,packScan=0;
