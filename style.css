@@ -58,3 +58,20 @@ progress{accent-color:var(--ok);height:8px;border-radius:10px}#bufferStatus{line
 
 /* Compact update row, responsive safe area and scrolling on narrow screens. */
 main{padding-bottom:calc(100px + env(safe-area-inset-bottom,0px));min-width:0}main.d{padding-bottom:calc(210px + env(safe-area-inset-bottom,0px))}.update-compact{display:flex;align-items:center;gap:12px;padding:12px 14px;min-width:0}.update-copy{flex:1;min-width:0;display:grid;gap:4px}.update-copy b{font-size:15px}.update-copy .mk{overflow-wrap:anywhere;white-space:normal;line-height:1.35}.update-check{flex:0 0 auto;width:auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:9px 10px;font-size:12px;max-width:45%;white-space:normal}.update-check svg{width:18px;height:18px;flex-shrink:0}.audio-panel-content{min-width:0;overflow-wrap:anywhere}.audio-panel select{max-width:100%;min-width:0;font-size:15px}.row>*{min-width:0;overflow-wrap:anywhere}@media(max-width:350px){.update-check span{display:none}.update-check{width:44px;padding:8px}.update-compact{gap:8px;padding:10px}}
+
+/* Explicit mobile geometry: details content must not include padding twice. */
+html,body{width:100%;max-width:100%;overflow-x:hidden}
+main{width:100%;max-width:560px;box-sizing:border-box}
+main>.card,main>details{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.audio-panel::details-content{min-width:0;max-width:100%;box-sizing:border-box}
+.audio-panel>summary{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.audio-panel-content{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:0 16px 16px;margin:0}
+.audio-panel-content>*{max-width:100%;min-width:0;box-sizing:border-box}
+.fld{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.fld select,.fld input:not([type=checkbox]),.audio-panel-content>.btn,.account-actions>.btn{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin-inline:0}
+.audio-panel-content>.btn,.row>.btn{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.audio-panel-content select{padding-inline:12px 30px;text-overflow:ellipsis}
+.row{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.row>*{flex:1 1 0;min-width:0;max-width:100%;box-sizing:border-box}
+.update-compact{display:flex!important}
+@media(max-width:360px){main{padding-inline:12px}.audio-panel-content{padding-inline:12px}.audio-panel>summary{padding-inline:12px}}
