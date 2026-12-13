@@ -109,7 +109,7 @@ function createSlot(){
 }
 function pump(){
  prioritizeLessonAudio();
- if(!queue.length||window.sfAsrBusy){renderTtsPool();return}
+ if(!queue.length||window.sfAsrBusy||micTurn){renderTtsPool();return}
  if(Date.now()<workerCooldown){rejectQueued(Error('Kokoro unavailable'));renderTtsPool();return}
  queue.sort((a,b)=>b.priority-a.priority||a.id-b.id);
  while(queue.length&&[...ttsPool].filter(s=>s.job).length<poolLimit()){

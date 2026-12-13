@@ -1,6 +1,30 @@
 let wl=null, listenTimer=null, audioEpoch=0, deferredInstall=null, currentAudio=null;
 const config=Object.assign({engine:'system',voice:'mix',rate:0.9},D.audio||{});
 let voiceTurn=0;
+// Per-device controls; never overwrite another device's microphone preferences.
+let voicePrefs={mode:'command',word:'check',pause:2.5};
+try{const p=JSON.parse(localStorage.getItem('sf-voice-prefs')||'{}');if(['command','pause','both'].includes(p.mode))voicePrefs.mode=p.mode;if(/^[a-z]{2,20}$/i.test(p.word||''))voicePrefs.word=p.word.toLowerCase();if(Number.isFinite(p.pause)&&p.pause>=1&&p.pause<=6)voicePrefs.pause=p.pause}catch(e){}
+function setVoicePref(k,v){
+ if(k==='word'){v=String(v).trim().toLowerCase();if(!/^[a-z]{2,20}$/.test(v)){const el=$('#voiceWord');if(el)el.value=voicePrefs.word;return}}
+ if(k==='pause')v=Math.max(1,Math.min(6,Number(v)||2.5));
+ if(k==='mode'&&!['command','pause','both'].includes(v))return;
+ voicePrefs[k]=v;try{localStorage.setItem('sf-voice-prefs',JSON.stringify(voicePrefs))}catch(e){}
+ refreshVoicePrefs();
+}
+function commandEnabled(){return voicePrefs.mode!=='pause'}
+function pauseEnabled(){return voicePrefs.mode!=='command'}
+function speechHint(){return voicePrefs.mode==='command'?'Скажи ответ, затем “'+voicePrefs.word+'”.':voicePrefs.mode==='pause'?'Проверка после паузы '+voicePrefs.pause+' с.':'Скажи “'+voicePrefs.word+'” или сделай паузу '+voicePrefs.pause+' с.'}
+function refreshVoicePrefs(){const m=$('#voiceMode'),w=$('#voiceWord'),p=$('#voicePause'),s=$('#voicePauseLabel');if(m)m.value=voicePrefs.mode;if(w){w.value=voicePrefs.word;w.disabled=!commandEnabled()}if(p){p.value=String(voicePrefs.pause);p.disabled=!pauseEnabled()}if(s)s.textContent=voicePrefs.pause+' с'}
+let micTurn=false,pauseTimer=null,micSpeaking=false,meterAt=0;
+function clearVoicePause(){clearTimeout(pauseTimer);pauseTimer=null}
+function micVisual(state,level=null){const el=$('#micMeter');if(!el)return;el.dataset.state=state;el.dataset.measured=level===null?'false':'true';el.style.setProperty('--level',String(level===null?(state==='speech'?.7:state==='listening'?.15:0):Math.max(0,Math.min(1,level))));const label=$('#micSignal');if(label){const t=({off:'Микрофон выключен',starting:'Подключение микрофона…',listening:'Микрофон включён',speech:'Обнаружена речь',processing:'Распознавание…'})[state];if(label.textContent!==t)label.textContent=t}}
+function beginMicTurn(){micTurn=true;micSpeaking=false;clearVoicePause();micVisual('starting');prioritizeLessonAudio()}
+function endMicTurn(){micTurn=false;micSpeaking=false;clearVoicePause();micVisual('off');setTimeout(()=>pump(),0)}
+function armBrowserPause(tok){
+ if(!pauseEnabled()||!micTurn||micSpeaking||!S?.hf||S.tok!==tok||!$('#in')?.value.trim())return;
+ clearVoicePause();pauseTimer=setTimeout(()=>{pauseTimer=null;if(!micTurn||micSpeaking||!S?.hf||S.tok!==tok||!$('#in')?.value.trim())return;if(rec?.sfFinish)rec.sfFinish(true);else hfJudge(tok)},voicePrefs.pause*1000)
+}
+
 function storeAudio(){cancelAudio();clearPreloads();D.audio=config;save()}
 const audioOpen=new Set();
 function rememberAudioSection(el){if(el.open)audioOpen.add(el.dataset.section);else audioOpen.delete(el.dataset.section)}
@@ -8,12 +32,12 @@ function localEnglishVoices(){try{return speechSynthesis.getVoices().filter(v=>v
 function refreshEngineLabels(){
  const t=$('#summary-tts');if(t)t.textContent=({kokoro:'Kokoro · локальная модель',local:'Только локальные голоса',system:'Системный · возможна сеть'}[config.engine]||'Системный');
  const a=$('#summary-asr');if(a)a.textContent=({whisper:'Whisper Tiny',base:'Whisper Base',native:'Браузер · локально',system:'Системный · возможна сеть'}[asrEngine()]);
- const u=$('#summary-updates');if(u)u.textContent='v2.8';
+ const u=$('#summary-updates');if(u)u.textContent='v2.9';
  const v=$('#localVoiceStatus');if(v){v.hidden=config.engine!=='local';const n=localEnglishVoices().length;v.textContent=n?'Локальных английских голосов: '+n:'Нет локального английского голоса. Установи его в настройках устройства.'}
 }
 try{speechSynthesis.addEventListener('voiceschanged',()=>{if($('#engine'))refreshEngineLabels()})}catch(e){}
 function offlineVoiceFailure(message,done){const el=$('#audioStatus');if(el)el.textContent=message;if(S?.hf){hfPause();const ml=$('#ml');if(ml)ml.textContent=message}else{const ml=$('#ml');if(ml)ml.textContent=message;done?.()}}
-function audioSettings(){view(`<div class="top"><button class="back" onclick="goBack()">‹</button><span class="tag">Настройки аудио</span></div><div class="card update-compact"><div class="update-copy"><b>Обновления</b><span id="updateStatus" class="mk" role="status">SpeakFlow v2.8</span></div><button class="btn g update-check" onclick="window.sfCheckUpdate?.(true)" aria-label="Проверить обновления" title="Проверить обновления"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span>Проверить</span></button></div><details class="card audio-panel" data-section="tts" ${audioOpen.has('tts')?'open':''} ontoggle="rememberAudioSection(this)"><summary><span><b>Озвучивание</b><small id="summary-tts"></small></span><i></i></summary><div class="audio-panel-content"><label class="fld">Движок<select id="engine" onchange="config.engine=this.value;storeAudio();refreshEngineLabels()"><option value="kokoro">Kokoro · локальная модель</option><option value="local">Системный · только локальные голоса</option><option value="system">Системный · возможна сеть</option></select></label><p id="localVoiceStatus" class="mk" hidden></p><p class="sub">Kokoro требует начальной загрузки модели. Резервный голос — только локальный.</p><label class="fld">Голос<select id="voice" onchange="config.voice=this.value;storeAudio()"><option value="mix">Смешанный</option><option value="female">Женский</option><option value="male">Мужской</option></select></label><label class="fld">Скорость<select id="rate" onchange="config.rate=Number(this.value);storeAudio()"><option value="0.75">Медленно</option><option value="0.9">Умеренно</option><option value="1">Обычно</option></select></label><button class="btn" style="margin-top:12px" onclick="speak('Take your time. Check my answer when you are ready.')">Проверить голос</button><button class="btn g" style="margin-top:8px" onclick="warmAudio()" >Подготовить Kokoro</button><label class="fld">Параллельная генерация Kokoro<select id="ttsThreads" onchange="setTtsThreads(this.value)"><option value="1">1 · экономный</option><option value="2">2 · телефон</option><option value="4">4 · быстрый</option><option value="8">8 · мощный ПК</option><option value="12">12 · экспериментально</option></select></label><p class="mk">Параллельные потоки работают при подготовке аудиопакетов. В уроке — не более одного, чтобы микрофон не тормозил.</p><div class="mk" id="ttsPoolStatus" role="status"></div><div class="mk" id="audioStatus" role="status" aria-live="polite"></div></div></details><details class="card audio-panel" data-section="asr" ${audioOpen.has('asr')?'open':''} ontoggle="rememberAudioSection(this)"><summary><span><b>Распознавание речи</b><small id="summary-asr"></small></span><i></i></summary><div class="audio-panel-content"><label class="fld">Движок<select id="asrEngine" onchange="setAsrEngine(this.value);refreshEngineLabels()"><option value="whisper">Whisper Tiny English · offline</option><option value="base">Whisper Base English · offline</option><option value="native">Браузер · локальное распознавание</option><option value="system">Системный · возможна сеть</option></select></label><p class="sub">Tiny быстрее, Base тяжелее. Браузерный локальный движок доступен не на всех устройствах. После подготовки проверь в авиарежиме.</p><button class="btn g" onclick="prepareSelectedAsr()">Загрузить / проверить движок</button><progress id="asrProgress" max="100" value="0" style="width:100%;margin-top:8px"></progress><p class="mk" id="asrStatus" role="status"></p></div></details><details class="card audio-panel" data-section="packs" ${audioOpen.has('packs')?'open':''} ontoggle="rememberAudioSection(this)"><summary><span><b>Аудиопакеты Kokoro</b><small id="summary-packs"></small></span><i></i></summary><div class="audio-panel-content"><p class="sub">Подготовь все карточки на ПК и перенеси готовое аудио на телефон. Прогресс обучения не затрагивается.</p><div id="packStatus" class="mk" role="status"></div><progress id="packProgress" max="100" value="0" style="width:100%;margin-top:8px"></progress><div class="row"><button class="btn" onclick="generatePack()">Сгенерировать урок</button><button class="btn g" onclick="cancelPack()">Стоп</button></div><div class="row"><button class="btn g" onclick="exportPack()">Экспорт</button><button class="btn g" onclick="$(\'#packFile\').click()">Импорт</button></div><input id="packFile" type="file" accept=".sfaudio,application/octet-stream" hidden onchange="importPack(this.files[0]);this.value=\'\'"><button class="btn g" style="margin-top:8px" onclick="scanPack()">Проверить готовность</button></div></details>`,0,'home','audio');$('#engine').value=config.engine;$('#voice').value=config.voice;$('#rate').value=String(config.rate);refreshOfflineSettings();refreshEngineLabels();$('#ttsThreads').value=String(ttsThreads());renderTtsPool()}
+function audioSettings(){view(`<div class="top"><button class="back" onclick="goBack()">‹</button><span class="tag">Настройки аудио</span></div><div class="card update-compact"><div class="update-copy"><b>Обновления</b><span id="updateStatus" class="mk" role="status">SpeakFlow v2.9</span></div><button class="btn g update-check" onclick="window.sfCheckUpdate?.(true)" aria-label="Проверить обновления" title="Проверить обновления"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span>Проверить</span></button></div><details class="card audio-panel" data-section="tts" ${audioOpen.has('tts')?'open':''} ontoggle="rememberAudioSection(this)"><summary><span><b>Озвучивание</b><small id="summary-tts"></small></span><i></i></summary><div class="audio-panel-content"><label class="fld">Движок<select id="engine" onchange="config.engine=this.value;storeAudio();refreshEngineLabels()"><option value="kokoro">Kokoro · локальная модель</option><option value="local">Системный · только локальные голоса</option><option value="system">Системный · возможна сеть</option></select></label><p id="localVoiceStatus" class="mk" hidden></p><p class="sub">Kokoro требует начальной загрузки модели. Резервный голос — только локальный.</p><label class="fld">Голос<select id="voice" onchange="config.voice=this.value;storeAudio()"><option value="mix">Смешанный</option><option value="female">Женский</option><option value="male">Мужской</option></select></label><label class="fld">Скорость<select id="rate" onchange="config.rate=Number(this.value);storeAudio()"><option value="0.75">Медленно</option><option value="0.9">Умеренно</option><option value="1">Обычно</option></select></label><button class="btn" style="margin-top:12px" onclick="speak('Take your time. Check my answer when you are ready.')">Проверить голос</button><button class="btn g" style="margin-top:8px" onclick="warmAudio()" >Подготовить Kokoro</button><label class="fld">Параллельная генерация Kokoro<select id="ttsThreads" onchange="setTtsThreads(this.value)"><option value="1">1 · экономный</option><option value="2">2 · телефон</option><option value="4">4 · быстрый</option><option value="8">8 · мощный ПК</option><option value="12">12 · экспериментально</option></select></label><p class="mk">Параллельные потоки работают при подготовке аудиопакетов. В уроке — не более одного, чтобы микрофон не тормозил.</p><div class="mk" id="ttsPoolStatus" role="status"></div><div class="mk" id="audioStatus" role="status" aria-live="polite"></div></div></details><details class="card audio-panel" data-section="asr" ${audioOpen.has('asr')?'open':''} ontoggle="rememberAudioSection(this)"><summary><span><b>Распознавание речи</b><small id="summary-asr"></small></span><i></i></summary><div class="audio-panel-content"><label class="fld">Движок<select id="asrEngine" onchange="setAsrEngine(this.value);refreshEngineLabels()"><option value="whisper">Whisper Tiny English · offline</option><option value="base">Whisper Base English · offline</option><option value="native">Браузер · локальное распознавание</option><option value="system">Системный · возможна сеть</option></select></label><p class="sub">Для текста на лету выбери браузерный или системный движок. Whisper распознаёт фрагменты после пауз; Tiny быстрее Base.</p><label class="fld">Проверять ответ<select id="voiceMode" onchange="setVoicePref('mode',this.value)"><option value="command">По голосовой команде</option><option value="pause">После паузы</option><option value="both">Команда или пауза</option></select></label><label class="fld">Команда (одно английское слово)<input id="voiceWord" type="text" list="voiceWords" maxlength="20" autocapitalize="none" autocomplete="off" spellcheck="false" onchange="setVoicePref('word',this.value)"><datalist id="voiceWords"><option value="check"><option value="done"><option value="verify"></datalist></label><label class="fld">Длительность паузы: <span id="voicePauseLabel"></span><input id="voicePause" type="range" min="1" max="6" step="0.5" oninput="setVoicePref('pause',this.value)"></label><p class="mk">Автопроверка после паузы действует в режиме без рук и только после появления ответа.</p><button class="btn g" onclick="prepareSelectedAsr()">Загрузить / проверить движок</button><progress id="asrProgress" max="100" value="0" style="width:100%;margin-top:8px"></progress><p class="mk" id="asrStatus" role="status"></p></div></details><details class="card audio-panel" data-section="packs" ${audioOpen.has('packs')?'open':''} ontoggle="rememberAudioSection(this)"><summary><span><b>Аудиопакеты Kokoro</b><small id="summary-packs"></small></span><i></i></summary><div class="audio-panel-content"><p class="sub">Подготовь все карточки на ПК и перенеси готовое аудио на телефон. Прогресс обучения не затрагивается.</p><div id="packStatus" class="mk" role="status"></div><progress id="packProgress" max="100" value="0" style="width:100%;margin-top:8px"></progress><div class="row"><button class="btn" onclick="generatePack()">Сгенерировать урок</button><button class="btn g" onclick="cancelPack()">Стоп</button></div><div class="row"><button class="btn g" onclick="exportPack()">Экспорт</button><button class="btn g" onclick="$(\'#packFile\').click()">Импорт</button></div><input id="packFile" type="file" accept=".sfaudio,application/octet-stream" hidden onchange="importPack(this.files[0]);this.value=\'\'"><button class="btn g" style="margin-top:8px" onclick="scanPack()">Проверить готовность</button></div></details>`,0,'home','audio');$('#engine').value=config.engine;$('#voice').value=config.voice;$('#rate').value=String(config.rate);refreshOfflineSettings();refreshEngineLabels();$('#ttsThreads').value=String(ttsThreads());renderTtsPool();refreshVoicePrefs()}
 function installApp(){if(deferredInstall){deferredInstall.prompt();deferredInstall=null}else alert('В Chrome: меню ⋮ → Установить приложение / Добавить на главный экран. На iPhone: Safari → Поделиться → На экран «Домой». Требуется опубликованная HTTPS-версия.')}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e});
 function isInstalledApp(){return ['standalone','fullscreen','minimal-ui','window-controls-overlay'].some(m=>window.matchMedia?.('(display-mode: '+m+')').matches)||navigator.standalone===true||document.referrer.startsWith('android-app://')}
@@ -29,7 +53,7 @@ function systemSay(t,voice,done,localOnly=false){try{
  u.voice=voices.find(v=>match.test(v.name))||voices.find(v=>v.lang==='en-US')||voices[0]||null;u.onend=done;u.onerror=e=>{if(localOnly&&e.error!=='canceled'&&e.error!=='interrupted')offlineVoiceFailure('Локальный голос недоступен: '+e.error,done);else done()};speechSynthesis.speak(u)
  }catch(e){if(localOnly)offlineVoiceFailure('Локальная озвучка недоступна',done);else done()}}
 function speak(t){if(ron||localStarting){if(S?.hf)hfPause();else stopRec()}say(t,null,activeVoice())}
-function stopRec(){stopLocalRecognition();clearTimeout(listenTimer);listenTimer=null;const old=rec;rec=null;try{old?.sfDispose?.();old?.abort()}catch(e){}ron=false;$('#mic')?.classList.remove('rec')}
+function stopRec(){stopLocalRecognition();clearTimeout(listenTimer);listenTimer=null;const old=rec;rec=null;try{old?.sfDispose?.();old?.abort()}catch(e){}ron=false;$('#mic')?.classList.remove('rec');endMicTurn()}
 function finishSpeechForCheck(){if(localCapture){finishLocalManual(true);return true}if(localStarting){stopRec();return false}if(rec?.sfFinish){rec.sfFinish(true);return true}return false}
 function hfStop(q){if(!S)return;S.hf=0;S.paused=false;S.tok++;cancelAudio();stopRec();releaseWake();clearPreloads();if(!q&&$('#in'))card()}
 function hfPause(){if(!S?.hf)return;S.hf=0;S.paused=true;S.tok++;cancelAudio();stopRec();releaseWake();clearPreloads();$('#ml').textContent='Пауза — нажми микрофон для продолжения';$('#mic').onclick=hfResume;const act=$('#act');act.innerHTML='<button class="btn" onclick="hfResume()">▶ Продолжить</button>'}
@@ -48,13 +72,22 @@ const commandPhrases=[
  ['repeat',['repeat the question','repeat question']],['retry',['try again','start over','clear answer']],
  ['show',['show the answer','show answer']],['next',['next question','next']],['pause',['pause lesson']],['explain',['explain the mistake','explain']]
 ];
-const commandList=commandPhrases.flatMap(([cmd,phrases])=>phrases.map(p=>({cmd,words:p.split(' ')}))).sort((a,b)=>b.words.length-a.words.length);
+const legacyCommandList=commandPhrases.flatMap(([cmd,phrases])=>phrases.map(p=>({cmd,words:p.split(' ')}))).sort((a,b)=>b.words.length-a.words.length);
+function activeCommands(){
+ const list=legacyCommandList.filter(p=>p.cmd!=='check'||commandEnabled()&&voicePrefs.word==='check');
+ if(commandEnabled())list.push({cmd:'check',words:[voicePrefs.word]});
+ return list.sort((a,b)=>b.words.length-a.words.length)
+}
 function speechTokens(t){return Array.from(String(t).matchAll(/[a-z]+(?:['’][a-z]+)?/gi),m=>({w:m[0].toLowerCase(),i:m.index,end:m.index+m[0].length}))}
 function splitCommand(t){
  const tokens=speechTokens(t),words=tokens.map(x=>x.w);let end=words.length;
  while(end&&['please','now'].includes(words[end-1]))end--;
- for(const {cmd,words:p} of commandList){if(end<p.length)continue;const start=end-p.length;
-  if(p.every((w,i)=>w===words[start+i])&&/^[\s,.;:!?…-]*$/.test(t.slice(tokens[tokens.length-1].end)))return {cmd,answer:t.slice(0,tokens[start].i).trim().replace(/[\s,.;:!?…-]+$/,'')};
+ for(const {cmd,words:p} of activeCommands()){if(end<p.length)continue;const start=end-p.length;
+  if(p.every((w,i)=>w===words[start+i])&&/^[\s,.;:!?…-]*$/.test(t.slice(tokens[tokens.length-1].end))){
+   // Do not mistake a valid target sentence ending in the selected word for a command.
+   if(cmd==='check'&&start>0&&typeof S!=='undefined'&&S?.q?.length){try{if(!pick(cur(),t).d.bad.length||(D.alt[key(cur())]||[]).includes(norm(t)))continue}catch(e){}}
+   return {cmd,answer:t.slice(0,tokens[start].i).trim().replace(/[\s,.;:!?…-]+$/,'')};
+  }
  }return {cmd:null,answer:t};
 }
 function visibleSpeech(t){
@@ -62,18 +95,19 @@ function visibleSpeech(t){
  const tokens=speechTokens(t),words=tokens.map(x=>x.w);
  for(let start=Math.max(0,words.length-4);start<words.length-1;start++){
   if(words[start]!=='check')continue;const suffix=words.slice(start);
-  if(commandList.some(({cmd,words:p})=>cmd==='check'&&suffix.length<=p.length&&suffix.every((w,i)=>i===suffix.length-1?p[i]?.startsWith(w):p[i]===w)))return t.slice(0,tokens[start].i).trim().replace(/[\s,.;:!?…-]+$/,'');
+  if(activeCommands().some(({cmd,words:p})=>cmd==='check'&&suffix.length<=p.length&&suffix.every((w,i)=>i===suffix.length-1?p[i]?.startsWith(w):p[i]===w)))return t.slice(0,tokens[start].i).trim().replace(/[\s,.;:!?…-]+$/,'');
  }return t.trim();
 }
 function hfListen(tok,carry=null){
  if(!S?.hf||tok!==S.tok)return;
  if(isWhisperEngine()){startLocalRecognition(tok,true);return}
- stopRec();startBrowserRecognition(tok,true,carry);
+ stopRec();beginMicTurn();startBrowserRecognition(tok,true,carry);
 }
 function startBrowserRecognition(tok,hf,carry=null){
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR){if(hf)hfPause();$('#ml').textContent='Распознавание недоступно — попробуй Chrome';return}
- const r=new SR();rec=r;r.lang='en-US';r.interimResults=true;r.continuous=hf;
+ if(!micTurn)beginMicTurn();
+ const r=new SR();rec=r;r.lang='en-US';r.interimResults=true;r.continuous=hf&&!/Android|iPhone|iPad/i.test(navigator.userAgent||'');
  let base=carry??$('#in').value.trim(),final='',interim='',ended=false,failed=false,finish=null,commandTimer=null,finishTimer=null;
  const valid=()=>rec===r&&(!hf||S?.hf&&S.tok===tok)&&!!$('#in');
  const raw=()=>[base,final,interim].filter(Boolean).join(' ').trim().replace(/\s+/g,' ');
@@ -82,28 +116,34 @@ function startBrowserRecognition(tok,hf,carry=null){
  const dispose=()=>{clearTimeout(commandTimer);clearTimeout(finishTimer)};
  r.sfDispose=dispose;
  const close=()=>{if(ended)return;ended=true;dispose();if(rec===r)rec=null;ron=false;$('#mic')?.classList.remove('rec')};
- const execute=p=>{if(!valid())return;$('#in').value=p.answer;close();try{r.abort()}catch(e){}if(hf)hfCommand(p.cmd,tok);else if(p.cmd==='check')check();else $('#ml').textContent='Распознано · проверь ответ'};
+ const execute=p=>{if(!valid())return;$('#in').value=p.answer;close();endMicTurn();try{r.abort()}catch(e){}if(hf)hfCommand(p.cmd,tok);else if(p.cmd==='check')check();else $('#ml').textContent='Распознано · проверь ответ'};
  const complete=()=>{
   if(!valid())return;const text=raw(),p=splitCommand(text),shouldCheck=finish==='check';
   if(p.cmd&&(hf||p.cmd==='check')){execute(p);return}
   $('#in').value=visibleSpeech(text);close();try{r.abort()}catch(e){}
-  if(shouldCheck){if(hf)hfJudge(tok);else check();return}
-  if(hf&&!finish&&!failed){$('#ml').textContent='Слушаю…';listenTimer=setTimeout(()=>hfListen(tok,text),100)}
-  else if(!failed)$('#ml').textContent='Распознано · проверь ответ';
+  if(shouldCheck){endMicTurn();if(hf)hfJudge(tok);else check();return}
+  if(hf&&!finish&&!failed){
+   micSpeaking=false;if(final.trim()||interim.trim())armBrowserPause(tok);
+   $('#ml').textContent='Слушаю…';micVisual('listening');
+   listenTimer=setTimeout(()=>{if(micTurn&&S?.hf&&S.tok===tok&&!rec)startBrowserRecognition(tok,true,text)},0);
+  }else{endMicTurn();if(!failed)$('#ml').textContent='Распознано · проверь ответ';}
  };
- r.sfFinish=checkAfter=>{if(!valid()||finish)return;finish=checkAfter?'check':'stop';clearTimeout(commandTimer);$('#ml').textContent='Завершаю распознавание…';try{r.stop()}catch(e){complete();return}if(valid())finishTimer=setTimeout(complete,650)};
+ r.sfFinish=checkAfter=>{if(!valid()||finish)return;finish=checkAfter?'check':'stop';clearVoicePause();clearTimeout(commandTimer);micVisual('processing');$('#ml').textContent='Завершаю распознавание…';try{r.stop()}catch(e){complete();return}if(valid())finishTimer=setTimeout(complete,650)};
  r.onresult=e=>{
   if(!valid())return;final='';interim='';
   for(const item of e.results){if(item.isFinal)final+=' '+item[0].transcript;else interim+=' '+item[0].transcript}
-  show();clearTimeout(commandTimer);
+  show();clearTimeout(commandTimer);if(hf&&!micSpeaking&&final.trim())armBrowserPause(tok);
   const p=splitCommand(confirmed());if(p.cmd&&(hf||p.cmd==='check')){execute(p);return}
   const draft=splitCommand(raw());
-  if(draft.cmd==='check'){const text=raw();commandTimer=setTimeout(()=>{if(valid()&&raw()===text)execute(splitCommand(text))},300)}
+  if(draft.cmd==='check'&&!finish){const text=raw();commandTimer=setTimeout(()=>{if(valid()&&raw()===text)execute(splitCommand(text))},180)}
  };
- r.onerror=e=>{if(!valid())return;if(e.error==='no-speech'||e.error==='aborted'){if(finish)complete();return}failed=true;show();close();if(hf)hfPause();$('#ml').textContent='Микрофон: '+e.error+' · проверь разрешение и движок'};
+ r.onaudiostart=()=>{if(valid())micVisual('listening')};
+ r.onspeechstart=()=>{if(valid()){micSpeaking=true;clearVoicePause();micVisual('speech')}};
+ r.onspeechend=()=>{if(valid()){micSpeaking=false;micVisual('processing');if(hf)armBrowserPause(tok)}};
+ r.onerror=e=>{if(!valid())return;if(e.error==='no-speech'||e.error==='aborted'){if(finish)complete();return}failed=true;show();close();endMicTurn();if(hf)hfPause();$('#ml').textContent='Микрофон: '+e.error+' · проверь разрешение и движок'};
  r.onend=complete;
- try{configureNativeRecognition(r);r.start();ron=true;$('#mic')?.classList.add('rec');$('#ml').textContent=hf?'Слушаю… скажи “Check my answer”':'Слушаю… нажми для завершения';if(hf)$('#mic').onclick=()=>r.sfFinish(true)}
- catch(e){close();if(hf)hfPause();$('#ml').textContent='Микрофон: '+String(e.message||e)}
+ try{configureNativeRecognition(r);r.start();ron=true;$('#mic')?.classList.add('rec');$('#ml').textContent=hf?speechHint():'Слушаю… нажми для завершения';if(hf)$('#mic').onclick=()=>r.sfFinish(true)}
+ catch(e){close();endMicTurn();if(hf)hfPause();$('#ml').textContent='Микрофон: '+String(e.message||e)}
 }
 function hfCommand(cmd,tok){if(!S?.hf||tok!==S.tok)return;switch(cmd){case 'check':hfJudge(tok);break;case 'repeat':hfRepeat();break;case 'retry':hfRetry();break;case 'pause':hfPause();break;case 'next':if(cur().st==='new'){cur().st='bad';cur().e++;save()}next();break;case 'show':case 'explain':{const c=cur(),answers=feedbackAnswers(c,pick(c,$('#in').value).sx);if(c.st==='new'){c.st='bad';c.e++;save();prog()}$('#fb').innerHTML='<div class="msg">Правильные варианты:</div>'+variantButtons(c,null,true);$('#in').value='';saySequence(['The answer is.',...answers,'Try again.'],()=>{if(S?.hf&&tok===S.tok)hfListen(tok)},cardVoice(c));break}}}
 function hfJudge(tok){if(!S?.hf||tok!==S.tok||S.promptPending||S.mode==='ok')return;cancelAudio();stopRec();const c=cur(),v=cardVoice(c);$('#in').value=visibleSpeech($('#in').value);if(!$('#in').value.trim()){say('Say your answer first.',()=>{if(S?.hf&&tok===S.tok)hfListen(tok)},v);return}const sx=pick(c,$('#in').value).sx,answers=feedbackAnswers(c,sx);check(true);if(S.mode==='ok'){saySequence(['Correct.',...answers],()=>{if(S?.hf&&tok===S.tok)next()},v)}else{saySequence(['Not quite.',...answers,'Try again, or say next.'],()=>{if(S?.hf&&tok===S.tok){$('#in').value='';hfListen(tok)}},v)}}

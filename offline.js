@@ -15,7 +15,7 @@ async function prepareSelectedAsr(){
 }
 function renderAsr(){const el=$('#asrStatus'),bar=$('#asrProgress');if(el)el.textContent=asrStatus;if(bar)bar.value=asrPercent}
 function asrFail(e){if(asrWorker)asrWorker.terminate();asrWorker=null;asrPrepared=false;for(const j of asrJobs.values()){clearTimeout(j.timer);j.reject(e)}asrJobs.clear()}
-function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=2.8',location.href),{type:'module'});
+function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=2.9',location.href),{type:'module'});
  asrWorker.onerror=e=>asrFail(Error(e.message||'Whisper worker error'));
  asrWorker.onmessage=e=>{const m=e.data;if(m.type==='progress'){if(m.file&&m.total>0)asrFiles.set(m.file,[m.loaded||0,m.total]);const a=[...asrFiles.values()];if(a.length)asrPercent=Math.min(99,Math.round(a.reduce((s,x)=>s+x[0],0)/a.reduce((s,x)=>s+x[1],0)*100));asrStatus='Whisper: '+(m.file||m.status||'подготовка')+' · '+asrPercent+'%';renderAsr();return}
  const j=asrJobs.get(m.id);if(!j)return;clearTimeout(j.timer);asrJobs.delete(m.id);m.error?j.reject(Error(m.error)):j.resolve(m)};
@@ -33,18 +33,21 @@ function localLabel(s){const el=$('#ml');if(el)el.textContent=s}
 function drainLocal(c){if(c.busy||!validCapture(c)||!c.queue.length)return;c.busy=true;window.sfAsrBusy=true;const x=c.queue.shift();localLabel('Whisper: распознаю… можешь продолжать говорить');
  asrRequest('transcribe',x).then(r=>{if(!validCapture(c))return;let t=String(r.text||'').trim().replace(/\[(?:BLANK_AUDIO|MUSIC|INAUDIBLE)\]/gi,'').trim();if(!t||/^(?:thank you(?: for watching)?|you|bye)[.!?]*$/i.test(t)&&c.lastSpeechMs<300)return;
  const input=$('#in');if(!input)return;if(input.value!==c.shown)c.raw=input.value;const all=[c.raw,t].filter(Boolean).join(' ');c.raw=all;c.shown=visibleSpeech(all);input.value=c.shown;const p=splitCommand(all);if(p.cmd&&(c.hf||p.cmd==='check')){input.value=p.answer;stopRec();if(c.hf)hfCommand(p.cmd,c.tok);else check();return}
- }).catch(e=>{if(validCapture(c)){if(c.hf)hfPause();else stopRec();localLabel('Whisper: '+String(e.message||e))}}).finally(()=>{c.busy=false;window.sfAsrBusy=false;if(validCapture(c)){if(c.queue.length){drainLocal(c);return}if(c.finishing){finishLocalCapture(c)}else localLabel(c.hf?'Whisper · слушаю… скажи “Check my answer”':'Whisper · слушаю…')}pump()});
+ }).catch(e=>{if(validCapture(c)){if(c.hf)hfPause();else stopRec();localLabel('Whisper: '+String(e.message||e))}}).finally(()=>{c.busy=false;window.sfAsrBusy=false;if(validCapture(c)){if(c.queue.length){drainLocal(c);return}if(c.finishing){finishLocalCapture(c)}else localLabel(c.hf?speechHint():'Whisper · слушаю…')}pump()});
 }
 function flushLocal(c){if(c.frames.length&&c.speechMs>=180){const a=downsample(c.frames,c.ctx.sampleRate);c.lastSpeechMs=c.speechMs;if(c.queue.length<8)c.queue.push(a);else localLabel('Whisper не успевает — говори медленнее')}c.frames=[];c.speechMs=0;c.quiet=0;c.started=false;drainLocal(c)}
-async function startLocalRecognition(tok,hf){if(!hf)cancelAudio();stopRec();const gen=++localGeneration;localStarting=true;prioritizeLessonAudio();localLabel('Whisper: подготовка модели…');const ok=await prepareWhisper();if(gen!==localGeneration||hf&&(!S?.hf||S.tok!==tok))return;if(!ok){localStarting=false;if(hf)hfPause();localLabel(asrStatus);return}
+async function startLocalRecognition(tok,hf){if(!hf)cancelAudio();stopRec();const gen=++localGeneration;localStarting=true;beginMicTurn();localLabel('Whisper: подготовка модели…');const ok=await prepareWhisper();if(gen!==localGeneration||hf&&(!S?.hf||S.tok!==tok))return;if(!ok){localStarting=false;endMicTurn();if(hf)hfPause();localLabel(asrStatus);return}
  let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});if(gen!==localGeneration){stream.getTracks().forEach(t=>t.stop());return}
  const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC();await ctx.resume();if(gen!==localGeneration){stream.getTracks().forEach(t=>t.stop());ctx.close();return}
- const source=ctx.createMediaStreamSource(stream),node=ctx.createScriptProcessor(4096,1,1),mute=ctx.createGain();mute.gain.value=0;
- const c={gen,tok,hf,stream,ctx,source,node,mute,frames:[],pre:[],queue:[],started:false,speechMs:0,quiet:0,busy:false,finishing:false,lastSpeechMs:0,raw:$('#in')?.value.trim()||'',shown:$('#in')?.value||''};localCapture=c;localStarting=false;
- node.onaudioprocess=e=>{if(!validCapture(c)||c.finishing)return;const f=new Float32Array(e.inputBuffer.getChannelData(0));let energy=0;for(const v of f)energy+=v*v;const ms=f.length/ctx.sampleRate*1000,loud=Math.sqrt(energy/f.length)>0.012;
- if(!c.started){c.pre.push(f);while(c.pre.length>3)c.pre.shift();if(!loud)return;c.started=true;c.frames=c.pre.slice();c.pre=[];c.speechMs=ms;c.quiet=0}else{c.frames.push(f);if(loud){c.speechMs+=ms;c.quiet=0}else c.quiet+=ms}
- if(c.quiet>=600||c.frames.length*ms>=12000)flushLocal(c)};
- source.connect(node);node.connect(mute);mute.connect(ctx.destination);ron=true;$('#mic')?.classList.add('rec');if(hf)$('#mic').onclick=()=>finishLocalManual(true);localLabel(hf?'Whisper · слушаю… скажи “Check my answer”':'Whisper · говори, нажми микрофон для завершения');
+ const source=ctx.createMediaStreamSource(stream),node=ctx.createScriptProcessor(2048,1,1),mute=ctx.createGain();mute.gain.value=0;
+ const c={gen,tok,hf,stream,ctx,source,node,mute,frames:[],pre:[],queue:[],started:false,speechMs:0,quiet:0,busy:false,finishing:false,lastSpeechMs:0,lastVoice:0,heard:false,raw:$('#in')?.value.trim()||'',shown:$('#in')?.value||''};localCapture=c;localStarting=false;
+ node.onaudioprocess=e=>{if(!validCapture(c)||c.finishing)return;const f=new Float32Array(e.inputBuffer.getChannelData(0));let energy=0;for(const v of f)energy+=v*v;const ms=f.length/ctx.sampleRate*1000,rms=Math.sqrt(energy/f.length),loud=rms>0.012,now=performance.now();
+ if(loud){c.heard=true;c.lastVoice=now}
+ if(now-meterAt>80){meterAt=now;micVisual(loud?'speech':c.busy?'processing':'listening',Math.min(1,rms*8))}
+ if(c.hf&&pauseEnabled()&&c.heard&&!loud&&now-c.lastVoice>=voicePrefs.pause*1000&&(c.started||c.busy||c.queue.length||$('#in')?.value.trim())){finishLocalManual(true);return}
+ if(!c.started){c.pre.push(f);while(c.pre.length>6)c.pre.shift();if(!loud)return;c.started=true;c.frames=c.pre.slice();c.pre=[];c.speechMs=ms;c.quiet=0}else{c.frames.push(f);if(loud){c.speechMs+=ms;c.quiet=0}else c.quiet+=ms}
+ if(c.quiet>=380||c.frames.length*ms>=12000)flushLocal(c)};
+ source.connect(node);node.connect(mute);mute.connect(ctx.destination);ron=true;$('#mic')?.classList.add('rec');if(hf)$('#mic').onclick=()=>finishLocalManual(true);micVisual('listening',0);localLabel(hf?speechHint():'Whisper · говори, нажми микрофон для завершения');
  }catch(e){stream?.getTracks().forEach(t=>t.stop());if(gen!==localGeneration)return;localStarting=false;if(hf)hfPause();else stopRec();localLabel('Микрофон: '+String(e.message||e))}}
 function finishLocalCapture(c){if(!validCapture(c))return;const shouldCheck=c.checkAfter,hf=c.hf,tok=c.tok;stopRec();if(shouldCheck){if(hf)hfJudge(tok);else check()}else localLabel('Распознано · проверь ответ')}
 function finishLocalManual(checkAfter=false){const c=localCapture;if(!c)return;c.finishing=true;c.checkAfter=!!(c.checkAfter||checkAfter);localLabel('Завершаю распознавание…');flushLocal(c);if(!c.busy&&!c.queue.length)finishLocalCapture(c)}

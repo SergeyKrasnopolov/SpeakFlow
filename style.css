@@ -75,3 +75,5 @@ main>.card,main>details{display:block;width:100%;min-width:0;max-width:100%;box-
 .row>*{flex:1 1 0;min-width:0;max-width:100%;box-sizing:border-box}
 .update-compact{display:flex!important}
 @media(max-width:360px){main{padding-inline:12px}.audio-panel-content{padding-inline:12px}.audio-panel>summary{padding-inline:12px}}
+
+.mic-meter{width:128px;height:7px;overflow:hidden;border-radius:20px;background:var(--line);--level:0}.mic-meter i{display:block;width:100%;height:100%;background:var(--ok);transform:scaleX(var(--level));transform-origin:left;transition:transform 80ms linear}.mic-meter[data-measured="false"] i{transition:none}.mic-meter[data-state="processing"] i{background:var(--acc)}.mic-meter[data-state="off"] i{transform:scaleX(0)}.micwrap #micSignal{font-size:12px}.micwrap #ml{text-align:center;line-height:1.45;text-transform:none}.audio-panel input[type=range]{width:100%;accent-color:var(--acc)}
