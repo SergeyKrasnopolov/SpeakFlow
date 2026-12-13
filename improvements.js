@@ -25,16 +25,46 @@ if(!history.state?.sfPath)history.replaceState({sfPath:['home']},'');
 
 // Separate persistent audio cache and one worker, to avoid inference on the UI thread.
 const CLIPS='sf-tts-clips-v2',memoryClips=new Map(),jobs=new Map();
-let queue=[],running=null,ttsWorker=null,serial=0,workerCooldown=0,windowVersion=0,cacheWriteCount=0;
+let queue=[],serial=0,workerCooldown=0,windowVersion=0,cacheWriteCount=0;
+const ttsPool=new Set();let poolWarm=false,poolCap=12;
+function ttsThreads(){try{const n=Number(localStorage.getItem('sf-tts-threads'));if([1,2,4,8,12].includes(n))return n}catch(e){}return /Android|iPhone|iPad/i.test(navigator.userAgent||'')?2:4}
+function setTtsThreads(v){const n=Number(v);if(![1,2,4,8,12].includes(n))return;try{localStorage.setItem('sf-tts-threads',String(n))}catch(e){}poolCap=12;workerCooldown=0;trimPool();pump();renderTtsPool()}
+function poolLimit(){return Math.min(ttsThreads(),poolCap,poolWarm?12:1)}
+function renderTtsPool(){const el=$('#ttsPoolStatus');if(el)el.textContent='Потоки: '+[...ttsPool].filter(s=>s.job).length+' / '+ttsThreads()+(poolCap<ttsThreads()?' · ограничено до '+poolCap+' после сбоя':'')+' · очередь '+queue.length}
+function trimPool(){const max=poolLimit();for(const slot of [...ttsPool].reverse()){if(ttsPool.size<=max)break;if(!slot.job){slot.worker.terminate();ttsPool.delete(slot)}}}
+
 const FEEDBACK=['Correct.','Not quite.','Try again, or say next.','The answer is.','Try again.','Say your answer first.'];
+const CHARACTER_NAMES={he:['Tom','James Wilson','Daniel','Michael Brown','Oliver','David Miller'],she:['Sara','Emma Wilson','Susan','Olivia Brown','Alice','Emily Miller']};
+function characterName(c){
+ if(c.dlg||!CHARACTER_NAMES[c.k])return '';
+ const list=[...new Set([...(D.names[c.k]||[]),...CHARACTER_NAMES[c.k]].map(x=>String(x).trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en'));
+ return list.length?list[hash(key(c))%list.length]:'';
+}
+function answerVariants(c){
+ if(c.dlg)return [build(c.t,0,'I',Lx(c)),build(c.t,1,'I',Lx(c))];
+ const base=sl(c),name=characterName(c);if(!name)return [base];
+ const names=[...new Set([name,name.split(/\s+/)[0]])];
+ return [base,...names.map(n=>base.map(s=>s.t==='S'?{...s,w:n}:s))];
+}
+function feedbackAnswers(c,sx){
+ if(c.dlg)return [answerText(c,sx||build(c.t,0,'I',Lx(c)))];
+ const variants=answerVariants(c),pronoun=answerText(c,variants[0]),named=variants.length>1?answerText(c,variants[1]):null;
+ const matched=sx?answerText(c,sx):null;
+ return [...new Set([matched,pronoun,named].filter(Boolean))];
+}
+function variantButtons(c,sx,force=false){
+ const options=c.dlg?[answerText(c,sx||build(c.t,0,'I',Lx(c)))]:answerVariants(c).map(s=>answerText(c,s));
+ if(options.length<2&&!force)return '';
+ return `<div class="answer-variants">${options.map(t=>`<button class="btn g" data-t="${esc(t)}" onclick="speak(this.dataset.t)" aria-label="Озвучить ${esc(t)}">🔊 ${esc(t)}</button>`).join('')}</div>`;
+}
 function promptText(c){
  if(c.dlg)return sent(c);
  const L=Lx(c),phrase=[L.b,xs(L,c.k)].filter(Boolean).join(' ');
- const ref={I:'yourself',you:'the person you are talking to',he:'him',she:'her',we:'yourself and others',they:'them'}[c.k];
- const pronoun=P[c.k].p,time=MK[c.t];
- if(c.y===0)return `How would you say this about ${ref} ${time}: ${phrase}? Use ${pronoun}.`;
- if(c.y===1)return `How would you say the opposite about ${ref} ${time}: ${phrase}? Make it negative. Use ${pronoun}.`;
- return `How would you ask about ${ref} ${time}? Use ${pronoun} and ${phrase}.`;
+ const ref=characterName(c)||({I:'yourself',you:'the person you are talking to',he:'him',she:'her',we:'yourself and others',they:'them'}[c.k]);
+ const pronoun=P[c.k].p,time=MK[c.t],hint=characterName(c)?'':' Use '+pronoun+'.';
+ if(c.y===0)return `How would you say this about ${ref} ${time}: ${phrase}?${hint}`;
+ if(c.y===1)return `How would you say the opposite about ${ref} ${time}: ${phrase}? Make it negative.${hint}`;
+ return `How would you ask about ${ref} ${time}: ${phrase}?${hint}`;
 }
 function answerText(c,sx=sl(c)){let s=sx.map(x=>x.w).join(' ');if(c.t===0&&c.y===0&&Lx(c).b==='read'&&!/\byesterday$/i.test(s))s+=' yesterday';return cap(s)+(c.dlg?'.':c.y===2?'?':'.')}
 function hash(s){let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return h>>>0}
@@ -55,29 +85,37 @@ function getClip(t,v,priority=1){
  diskGet(k).then(b=>{if(j.cancelled)return;if(b){remember(k,b);jobs.delete(k);resolve(b);return}if(Date.now()<workerCooldown){jobs.delete(k);reject(Error('Kokoro unavailable'));return}queue.push(j);pump()});
  return promise;
 }
-function workerFail(err){workerCooldown=Date.now()+30000;const j=running;running=null;if(j){clearTimeout(j.timer);jobs.delete(j.k);j.reject(err)}if(ttsWorker){ttsWorker.terminate();ttsWorker=null}for(const q of queue.splice(0)){jobs.delete(q.k);q.reject(err)}}
-function workerFor(){
- if(ttsWorker)return ttsWorker;
- ttsWorker=new Worker(new URL('./tts-worker.js',location.href),{type:'module'});
- ttsWorker.onerror=e=>workerFail(Error(e.message||'Kokoro worker failed'));
- ttsWorker.onmessage=e=>{const m=e.data;if(m.type==='progress'){const el=$('#audioStatus');if(el)el.textContent=m.message;return}
-  const j=running;if(!j||m.id!==j.id)return;
-  if(m.error){workerFail(Error(m.error));return}
-  clearTimeout(j.timer);running=null;jobs.delete(j.k);remember(j.k,m.blob);j.resolve(m.blob);diskPut(j.k,m.blob).catch(()=>{});pump()
- };return ttsWorker;
+function rejectQueued(err){for(const j of queue.splice(0)){jobs.delete(j.k);j.reject(err)}}
+function failSlot(slot,err){
+ if(!ttsPool.has(slot))return;const j=slot.job;slot.job=null;slot.worker.terminate();ttsPool.delete(slot);
+ if(j){clearTimeout(j.timer);if(poolWarm&&(j.retries||0)<1){j.retries=(j.retries||0)+1;queue.push(j)}else{jobs.delete(j.k);j.reject(err)}}
+ if(!poolWarm){workerCooldown=Date.now()+30000;rejectQueued(err)}else poolCap=Math.max(1,Math.floor(poolLimit()/2));
+ trimPool();renderTtsPool();pump();
+}
+function createSlot(){
+ const w=new Worker(new URL('./tts-worker.js',location.href),{type:'module'}),slot={worker:w,job:null};ttsPool.add(slot);
+ w.onerror=e=>failSlot(slot,Error(e.message||'Kokoro worker failed'));
+ w.onmessage=e=>{if(!ttsPool.has(slot))return;const m=e.data;if(m.type==='progress'){const el=$('#audioStatus');if(el)el.textContent=m.message;return}
+ const j=slot.job;if(!j||m.id!==j.id)return;if(m.error){failSlot(slot,Error(m.error));return}
+ clearTimeout(j.timer);slot.job=null;poolWarm=true;jobs.delete(j.k);remember(j.k,m.blob);j.resolve(m.blob);diskPut(j.k,m.blob).catch(()=>{});trimPool();renderTtsPool();pump()
+ };return slot;
 }
 function pump(){
- if(running||!queue.length||window.sfAsrBusy)return;
+ if(!queue.length||window.sfAsrBusy){renderTtsPool();return}
+ if(Date.now()<workerCooldown){rejectQueued(Error('Kokoro unavailable'));renderTtsPool();return}
  queue.sort((a,b)=>b.priority-a.priority||a.id-b.id);
- const j=queue.shift();if(j.cancelled){pump();return}running=j;
- try{const w=workerFor();j.timer=setTimeout(()=>workerFail(Error('Kokoro timeout')),180000);w.postMessage({id:j.id,text:j.t,voice:j.v==='male'?'am_michael':'af_bella',rate:j.rate})}catch(e){workerFail(e)}
+ while(queue.length&&[...ttsPool].filter(s=>s.job).length<poolLimit()){
+ const j=queue.shift();if(j.cancelled)continue;
+ let slot=[...ttsPool].find(s=>!s.job);
+ try{if(!slot)slot=createSlot();slot.job=j;j.timer=setTimeout(()=>failSlot(slot,Error('Kokoro timeout')),180000);slot.worker.postMessage({id:j.id,text:j.t,voice:j.v==='male'?'am_michael':'af_bella',rate:j.rate})}catch(e){if(slot)failSlot(slot,e);else{jobs.delete(j.k);j.reject(e);workerCooldown=Date.now()+30000;rejectQueued(e)}break}
+ }renderTtsPool();
 }
 function clearPreloads(keep=new Set()){
  windowVersion++;
- for(const j of [...jobs.values()])if(j!==running&&j.priority<100&&!keep.has(j.k)){j.cancelled=true;jobs.delete(j.k);j.reject(Error('Preload replaced'))}
+ for(const j of [...jobs.values()])if(![...ttsPool].some(s=>s.job===j)&&j.priority<100&&!(typeof packBusy!=='undefined'&&packBusy&&j.priority===75)&&!keep.has(j.k)){j.cancelled=true;jobs.delete(j.k);j.reject(Error('Preload replaced'))}
  queue=queue.filter(j=>!j.cancelled);
 }
-function cardClips(c){return c.dlg?[promptText(c),answerText(c,build(c.t,0,'I',Lx(c))),answerText(c,build(c.t,1,'I',Lx(c)))]:[promptText(c),answerText(c)]}
+function cardClips(c){return c.dlg?[promptText(c),answerText(c,build(c.t,0,'I',Lx(c))),answerText(c,build(c.t,1,'I',Lx(c)))]:[promptText(c),...answerVariants(c).map(s=>answerText(c,s))]}
 function prepareWindow(){
  if(config.engine!=='kokoro'||!S?.q.length){clearPreloads();return}
  const cards=S.q.slice(0,5).map(i=>S.cs[i]),keep=new Set();

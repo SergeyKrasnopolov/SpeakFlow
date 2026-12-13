@@ -11,7 +11,7 @@ function build(t,y,k,L){const per=P[k],s=["S",per.p],b=["V",L.b];let r;
  if(t==1)r=[[s,["V",per.s3?L.s:L.b]],[s,["A",per.s3?"doesn't":"don't"],b],[["A",per.s3?"Does":"Do"],s,b]][y];
  if(t==2)r=[[s,["A","will"],b],[s,["A","won't"],b],[["A","Will"],s,b]][y];
  return r.concat([["X",xs(L,k)]]).filter(a=>a[1]).map(a=>({t:a[0],w:a[1]}))}
-const norm=s=>s.toLowerCase().replace(/[’`]/g,"'").replace(/\b(i|you|he|she|we|they)'ll\b/g,"$1 will").replace(/[.!?,]/g,"").replace(/\b(do|does|did) not\b/g,"$1n't").replace(/\bwill not\b/g,"won't").replace(/\s+/g," ").trim();
+const norm=s=>s.toLowerCase().replace(/[’`]/g,"'").replace(/([\p{L}]+)'ll\b/gu,"$1 will").replace(/[.!?,]/g,"").replace(/\b(do|does|did) not\b/g,"$1n't").replace(/\bwill not\b/g,"won't").replace(/\s+/g," ").trim();
 const toks=s=>norm(s).split(" ").filter(Boolean);
 function diff(sx,v){const u=toks(v),marks=[],bad=[];let p=0;
  sx.forEach(s=>{const n=toks(s.w).length,g=u.slice(p,p+n).join(" ");p+=n;const o=g==norm(s.w);marks.push(o?"good":"err");if(!o)bad.push(SN[s.t])});
@@ -58,12 +58,12 @@ function startS(m,hf){let cs;
  else if(m=="dlg"){const o=D.lex.map((l,i)=>l.own?i:-1).filter(i=>i>=0);if(!o.length)return words();cs=Array.from({length:10},()=>({t:ri(3),y:2,k:"you",lx:o[ri(o.length)],dlg:1,e:0}))}
  else{ensureOwn();const ow=D.cards.filter(c=>c.s=="a"&&Lx(c).own).slice(0,15),a=D.cards.filter(c=>c.s=="a"&&!Lx(c).own),r=D.cards.filter(c=>c.s=="r"&&!Lx(c).own).sort(rnd);
   while(ow.length+a.length<50&&r.length){const c=r.pop();c.s="a";a.push(c)}cs=ow.concat(a.slice(0,50-ow.length))}
- if(!cs.length)return lesson();cs.sort(rnd).forEach(c=>c.st="new");S={cs,q:cs.map((_,i)=>i),names:cs.map(c=>who(c.k)),tries:0,mode:"ask",m,hf:hf?1:0,tok:0};if(hf)wake();save();card()}
+ if(!cs.length)return lesson();cs.sort(rnd).forEach(c=>c.st="new");S={cs,q:cs.map((_,i)=>i),names:cs.map(c=>characterName(c)||who(c.k)),tries:0,mode:"ask",m,hf:hf?1:0,tok:0};if(hf)wake();save();card()}
 const cur=()=>S.cs[S.q[0]];
 const TI=[["⏪","Past","#9b6bff"],["⏺","Present","#f2b24a","#1b1630"],["⏩","Future","#19c3c3","#1b1630"]],YI=[["＋","Say","#2fbf71","#1b1630"],["✕","Deny","#ff5d5d"],["?","Ask","#4c8dff"]];
 const tile=x=>`<div class="tile" style="background:${x[2]};color:${x[3]||"#fff"}"><b>${x[0]}</b>${x[1]}</div>`;
 const tiles=c=>`<div class="tiles">${c.dlg?"":tile(YI[c.y])}${tile(TI[c.t])}</div>`;
-function card(){if(S.hf){S.tok++;cancelAudio()}const c=cur(),L=Lx(c);S.tries=0;S.mode="ask";S.promptPending=false;S.wh=S.names[S.q[0]];const th=!c.dlg&&D.table;
+function card(){if(S.hf){S.tok++;cancelAudio()}const c=cur(),L=Lx(c);S.tries=0;S.mode="ask";S.promptPending=false;S.wh=characterName(c)||S.names[S.q[0]];const th=!c.dlg&&D.table;
  view(`<div class="top"><button class="back" onclick="goBack()">‹</button><span class="tag">${{lesson:"Simple tenses",exam:"Экзамен",dlg:"Диалог"}[S.m]}${L.own?" · моё слово":""}</span><button class="lnk" onclick="fix()">⚑ исправить</button><button class="lnk" onclick="D.table=!D.table;save();$('#tb')&&$('#tb').classList.toggle('hide')">таблица</button></div>
  <div class="card">${tiles(c)}<div class="tag" style="margin-top:12px">${c.dlg?"Ответь о себе (да или нет)":""}</div>
  <div class="task">${c.dlg?`<b>${esc(sent(c))}</b>`:`<b>${esc(S.wh)}</b> — ${esc(L.b)} ${esc(xs(L,c.k))}`}</div><div class="mk">${MK[c.t]}</div>
@@ -76,13 +76,13 @@ function fix(){const c=cur(),a=prompt("Как правильно сказать?
  (D.alt[key(c)]=D.alt[key(c)]||[]).push(norm(a));save();$("#fb").innerHTML='<div class="msg ok">Вариант принят: засчитаю его как верный</div>'}
 function erase(){if(S.hf){hfRetry();return}stopRec();$("#in").value="";if(S.mode!="ok")$("#fb").innerHTML="";$("#ml").textContent="Стёрто — диктуй снова";$("#in").focus()}
 function acts(){$("#act").innerHTML=S.mode=="ok"?`<button class="btn" onclick="next()">Дальше →</button>`:S.tries>=2?`<button class="btn g" onclick="skip()">Пропустить</button><button class="btn g" onclick="reveal()">Показать</button><button class="btn" onclick="erase()">Ещё раз</button>`:`<button class="btn" onclick="check()">Проверить</button>`}
-function pick(c,v){if(c.dlg){const A=build(c.t,0,"I",Lx(c)),B=build(c.t,1,"I",Lx(c)),a=diff(A,v),b=diff(B,v);return a.bad.length<=b.bad.length?{sx:A,d:a}:{sx:B,d:b}}const sx=sl(c);const marker=MK[c.t].toLowerCase(),n=norm(v);const short=n.endsWith(" "+marker)&&!norm(full(c)).endsWith(" "+marker)?n.slice(0,-marker.length-1):n;return{sx,d:diff(sx,short)}}
-function check(silent=false){if(S.hf&&!silent){hfJudge(S.tok);return}const c=cur(),v=$("#in").value;if(!v.trim()||S.mode=="ok")return;stopRec();
+function pick(c,v){if(c.dlg){const A=build(c.t,0,"I",Lx(c)),B=build(c.t,1,"I",Lx(c)),a=diff(A,v),b=diff(B,v);return a.bad.length<=b.bad.length?{sx:A,d:a}:{sx:B,d:b}}const marker=MK[c.t].toLowerCase(),n=norm(v);let best=null;for(const sx of answerVariants(c)){const expected=norm(sx.map(s=>s.w).join(" "));const short=n.endsWith(" "+marker)&&!expected.endsWith(" "+marker)?n.slice(0,-marker.length-1):n;const d=diff(sx,short);if(!best||d.bad.length<best.d.bad.length)best={sx,d};if(!d.bad.length)break}return best}
+function check(silent=false){if(S.hf&&!silent){hfJudge(S.tok);return}const c=cur(),v=visibleSpeech($("#in").value);$("#in").value=v;if(!v.trim()||S.mode=="ok")return;stopRec();
  const{sx,d}=pick(c,v),fb=$("#fb"),al=(D.alt[key(c)]||[]).includes(norm(v));
- if(!d.bad.length||al){if(S.tries==0&&c.st!="bad"){c.st="ok";if(S.m=="lesson")c.s="l"}S.mode="ok";fb.innerHTML=`<div class="msg ok">Верно ✓</div>`+chips(sx);if(!silent)speak(al?v:answerText(c,sx))}
+ if(!d.bad.length||al){if(S.tries==0&&c.st!="bad"){c.st="ok";if(S.m=="lesson")c.s="l"}S.mode="ok";fb.innerHTML=`<div class="msg ok">Верно ✓</div>`+chips(sx)+variantButtons(c,sx);if(!silent)saySequence(al?[v]:feedbackAnswers(c,sx),null,cardVoice(c))}
  else{S.tries++;if(c.st!="bad"){c.st="bad";c.e++;if(S.m=="exam"&&c.s=="l")c.s="a"}fb.innerHTML=`<div class="msg bad">${d.same?"Слова верные, но порядок другой":"Проверь: "+[...new Set(d.bad)].join(", ")}</div>`+chips(sx,d.marks)}
  save();acts();prog()}
-function reveal(){const c=cur(),sx=c.dlg?build(c.t,0,"I",Lx(c)):sl(c);if(S.hf){stopRec();hfCommand('show',S.tok);return}$("#fb").innerHTML=`<div class="msg">Образец (нажми — услышишь), потом повтори вслух:</div>`+chips(sx);speak(answerText(c,sx));$("#in").value=""}
+function reveal(){const c=cur(),sx=c.dlg?build(c.t,0,"I",Lx(c)):sl(c);if(S.hf){stopRec();hfCommand('show',S.tok);return}$("#fb").innerHTML=`<div class="msg">Образец (нажми — услышишь), потом повтори вслух:</div>`+chips(sx)+variantButtons(c,sx);saySequence(feedbackAnswers(c,sx),null,cardVoice(c));$("#in").value=""}
 function skip(){S.q.push(S.q.shift());card()}
 function next(){S.q.shift();S.q.length?card():finish()}
 function finish(){if(S.hf||S.paused)hfStop(1);clearPreloads();const n=S.cs.length,ok=S.cs.filter(c=>c.st=="ok").length,x=stats(),pc=Math.round(ok/n*100),ls=S.m=="lesson";
@@ -124,7 +124,7 @@ function mic(){if(isWhisperEngine()){const b=$("#mic");b.onclick=()=>{if(localCa
  if(!SR){b.style.opacity=.4;l.textContent="Голос тут не поддерживается — пиши текстом";return}
  b.onclick=()=>{if(ron){try{rec.stop()}catch(e){}return}
   try{rec=new SR();rec.lang="en-US";rec.interimResults=true;rec.continuous=false;
-   rec.onresult=e=>{$("#in").value=[...e.results].map(x=>x[0].transcript).join(" ")};
+   rec.onresult=e=>{if($("#in"))$("#in").value=visibleSpeech([...e.results].map(x=>x[0].transcript).join(" "))};
    rec.onend=()=>{ron=false;b.classList.remove("rec");if($("#in").value)l.textContent="Проверь текст и нажми «Проверить»"};
    rec.onerror=e=>{ron=false;b.classList.remove("rec");l.textContent="Распознавание: "+(e.error||"не расслышал")};
    configureNativeRecognition(rec);rec.start();ron=true;b.classList.add("rec");l.textContent="Слушаю… нажми, чтобы закончить"}catch(e){ron=false;l.textContent=String(e.message||e)}}}
