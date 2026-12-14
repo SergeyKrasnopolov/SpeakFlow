@@ -1,0 +1,18 @@
+# Third-party notices and licensing scope
+
+The root [LICENSE](LICENSE) applies only to original SpeakFlow material in which its copyright holder has rights. It does not replace third-party licenses. This preliminary inventory is not a complete legal or dependency audit.
+
+## External software, services and models
+
+- [Kokoro JS 1.2.1](https://www.npmjs.com/package/kokoro-js/v/1.2.1) and [Kokoro model](https://huggingface.co/hexgrad/Kokoro-82M).
+- [Transformers.js 3.7.2](https://github.com/huggingface/transformers.js), and optional Whisper models; verify the exact downloaded revision and model card.
+- [Vosk browser](https://github.com/ccoreilly/vosk-browser) and [Vosk models](https://alphacephei.com/vosk/models), including small English models; verify the exact artifact and upstream terms.
+- [Supabase JS](https://github.com/supabase/supabase-js) and [Supabase service terms](https://supabase.com/terms).
+- [Web Speech API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API): processing may depend on the browser/platform provider.
+- [Google Fonts](https://fonts.google.com/): Fraunces and Sora; retain applicable font licenses if redistributing the font files.
+
+Links are references, not substitutes for required license texts, copyright notices, source offers or other obligations. Before external distribution, confirm precise runtime/model versions, transitive dependencies, data and output terms, and applicable service/privacy requirements.
+
+## Learning content
+
+General grammar concepts and teaching methods are distinct from protected lesson texts, exercises, tables, graphics, recordings and branding. Verify the origin and distribution rights of all bundled material; no third-party content or branding is licensed by the root license. Users retain their rights in their own content.
