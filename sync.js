@@ -60,7 +60,7 @@ function sfMerge(local,remote,base){
  out.cards=[];out.alt={};
  for(const [k,c] of cards){const lk=JSON.parse(k)[1],lx=indices.get(lk);if(lx===undefined)continue;out.cards.push({...c,lx});const variants=[...new Set([...(l.alt.get(k)||[]),...(r.alt.get(k)||[])])];if(variants.length)out.alt[[c.k,lx,c.t,c.y].join('|')]=variants}
  out.names={he:[...new Set([...local.names.he,...remote.names.he])],she:[...new Set([...local.names.she,...remote.names.she])]};
- if(!base){let n=out.cards.filter(c=>!out.lex[c.lx].own).length;if(n>100){for(let i=out.cards.length-1;i>=0&&n>100;i--){const c=out.cards[i],k=sfCardKey(c,out);if(!out.lex[c.lx].own&&c.s==='r'&&!c.e&&!lm.has(k)){out.cards.splice(i,1);delete out.alt[[c.k,c.lx,c.t,c.y].join('|')];n--}}}}
+ if(!base){let n=out.cards.filter(c=>!out.lex[c.lx].own&&c.k!=='it').length;if(n>100){for(let i=out.cards.length-1;i>=0&&n>100;i--){const c=out.cards[i],k=sfCardKey(c,out);if(!out.lex[c.lx].own&&c.k!=='it'&&c.s==='r'&&!c.e&&!lm.has(k)){out.cards.splice(i,1);delete out.alt[[c.k,c.lx,c.t,c.y].join('|')];n--}}}}
  return {state:sfShared(out),conflicts}
 }
 function sfBase(meta){try{const b=JSON.parse(meta.base);return sfValid(b)?sfShared(b):null}catch(e){return null}}
@@ -78,7 +78,7 @@ function sfRender(){
  const conflict=$('#sfConflict');if(conflict)conflict.hidden=!sfConflict;
 }
 function sfStatus(t){sfMessage=t;sfRender()}
-function sfApply(s){if(!sfValid(s))throw Error('Неподдерживаемый формат облачных данных');if(!sfSafe())throw Error('Заверши текущий урок');D=JSON.parse(JSON.stringify(s));Object.assign(config,{engine:'system',voice:'mix',rate:0.9},D.audio||{});clearPreloads();sfWrite('pf4',D);if(sfRoute==='home')home();else if(sfRoute==='lesson')lesson();else if(sfRoute==='words')words();else if(sfRoute==='stats_')stats_();else if(sfRoute==='exam')exam();else if(sfRoute==='account')accountSettings();else if(sfRoute==='audio')audioSettings()}
+function sfApply(s){if(!sfValid(s))throw Error('Неподдерживаемый формат облачных данных');if(!sfSafe())throw Error('Заверши текущий урок');D=JSON.parse(JSON.stringify(s));ensureItCards(D);Object.assign(config,{engine:'system',voice:'mix',rate:0.9},D.audio||{});clearPreloads();sfWrite('pf4',D);if(sfRoute==='home')home();else if(sfRoute==='lesson')lesson();else if(sfRoute==='words')words();else if(sfRoute==='stats_')stats_();else if(sfRoute==='exam')exam();else if(sfRoute==='account')accountSettings();else if(sfRoute==='audio')audioSettings()}
 function sfStoreProfile(){const id=sfOwner();sfWrite('sf-profile-'+(id||'guest'),sfSnapshot())}
 function sfSwitch(id){const old=sfOwner();if(old===id)return;if(!sfSafe())throw Error('Заверши урок перед сменой аккаунта');const current=sfSnapshot(),cached=sfRead('sf-profile-'+(id||'guest'));sfStoreProfile();const next=cached||(old===null&&id?current:init());sfWrite('sf-owner',id);sfApply({...next,...sfLocalPrefs()})}
 function sfRecord(id,row,snapshot){sfWrite('sf-meta-'+id,{revision:row.revision,base:sfCanonical(sfShared(snapshot)),last:row.updated_at||new Date().toISOString()})}

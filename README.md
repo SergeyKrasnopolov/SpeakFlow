@@ -24,3 +24,6 @@ Third-party components retain their own licenses; see [Third-party notices](THIR
 
 ## Offline speech and portable audio (v2.4)
 Whisper Tiny English is optional, uses local WASM inference and initial model download; test offline on each device. Audio settings allow preparing all current cards, exporting and importing `.sfaudio` files. No audio or model files are sent to Supabase. Large packs may use significant browser storage. Clear browser storage removes downloaded models and packs.
+
+## v3.0.2 — Prompt language and retry
+Russian translation prompts or English sentence-building instructions, saved per device. The answer remains English. Optional matching time markers (including every day) are accepted. Nine supplemental it cards cover all three tenses and sentence types; existing progress is retained. The retry button clears the draft and starts speech recognition again. Audio preloading remains active without the technical status line on lesson cards.

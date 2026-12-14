@@ -1,5 +1,5 @@
-const CACHE='speakflow-v3.0.1';
-const CORE=["./","./index.html","./style.css?v=3.0.1","./app.js?v=3.0.1","./audio.js?v=3.0.1","./updates.js?v=3.0.1","./sync.js?v=3.0.1","./offline.js?v=3.0.1","./improvements.js?v=3.0.1","./tts-worker.js","./asr-worker.js?v=3.0.1","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
+const CACHE='speakflow-v3.0.2';
+const CORE=["./","./index.html","./style.css?v=3.0.2","./app.js?v=3.0.2","./audio.js?v=3.0.2","./updates.js?v=3.0.2","./sync.js?v=3.0.2","./offline.js?v=3.0.2","./improvements.js?v=3.0.2","./tts-worker.js","./asr-worker.js?v=3.0.2","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE))));
 self.addEventListener('message',e=>{if(e.data?.type==='SF_ACTIVATE')e.waitUntil(self.skipWaiting())});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('speakflow-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

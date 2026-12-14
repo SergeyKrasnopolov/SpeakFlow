@@ -66,12 +66,11 @@ function variantButtons(c,sx,force=false){
 }
 function promptText(c){
  if(c.dlg)return sent(c);
- const L=Lx(c),phrase=[L.b,xs(L,c.k)].filter(Boolean).join(' ');
- const ref=characterName(c)||({I:'yourself',you:'the person you are talking to',he:'him',she:'her',we:'yourself and others',they:'them'}[c.k]);
- const pronoun=P[c.k].p,time=MK[c.t],hint=characterName(c)?'':' Use '+pronoun+'.';
- if(c.y===0)return `How would you say this about ${ref} ${time}: ${phrase}?${hint}`;
- if(c.y===1)return `How would you say the opposite about ${ref} ${time}: ${phrase}? Make it negative.${hint}`;
- return `How would you ask about ${ref} ${time}: ${phrase}?${hint}`;
+ const L=Lx(c),phrase=[L.b,xs(L,c.k)].filter(Boolean).join(' '),subject=P[c.k].p;
+ const context=c.k==='it'?'Imagine a small device. ':L.b==='read'?'Imagine a quiet moment with a book. ':L.b==='cook'?'Imagine a busy day in the kitchen. ':'';
+ const time=['yesterday','every day','tomorrow'][c.t];
+ const request=['Make a statement','Make a negative sentence','Ask a question'][c.y];
+ return context+request+' about '+time+'. Use '+subject+' as the subject and “'+phrase+'” as the verb phrase.';
 }
 function answerText(c,sx=sl(c)){let s=sx.map(x=>x.w).join(' ');if(c.t===0&&c.y===0&&Lx(c).b==='read'&&!/\byesterday$/i.test(s))s+=' yesterday';return cap(s)+(c.dlg?'.':c.y===2?'?':'.')}
 function hash(s){let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return h>>>0}
@@ -123,15 +122,15 @@ function clearPreloads(keep=new Set()){
  for(const j of [...jobs.values()])if(![...ttsPool].some(s=>s.job===j)&&j.priority<100&&!(typeof packBusy!=='undefined'&&packBusy&&j.priority===75)&&!keep.has(j.k)){j.cancelled=true;jobs.delete(j.k);j.reject(Error('Preload replaced'))}
  queue=queue.filter(j=>!j.cancelled);
 }
-function cardClips(c){return answerVariants(c).map(s=>answerText(c,s))}
+function cardClips(c){const clips=answerVariants(c).map(s=>answerText(c,s));if(promptLanguage==="en")clips.push(promptText(c));return [...new Set(clips)]}
 function prepareWindow(){
  prioritizeLessonAudio();
  if(config.engine!=='kokoro'||!S?.q.length){clearPreloads();return}
  const cards=S.q.slice(0,5).map(i=>S.cs[i]),keep=new Set();
  cards.forEach(c=>cardClips(c).forEach(t=>keep.add(clipKey(t,cardVoice(c)))));
  const voices=new Set(cards.map(cardVoice));for(const v of voices)FEEDBACK.forEach(t=>keep.add(clipKey(t,v)));
- clearPreloads(keep);const ver=windowVersion;let ready=0,failed=0;const state=Array(cards.length).fill("ожидает");const stat=()=>{const el=$("#bufferStatus");if(el&&ver===windowVersion)el.textContent=`Kokoro: ${ready}/${cards.length} готово${failed?` · ошибок ${failed}`:""} · ${state.map((s,i)=>`${i+1}: ${s}`).join(" | ")}`};stat();
- cards.forEach((c,i)=>{const v=cardVoice(c);let n=0;const clips=cardClips(c);Promise.all(clips.map((t,j)=>getClip(t,v,i===0?90-j:40-i*3-j).then(b=>{n++;state[i]=`${n}/${clips.length} аудио`;stat();return b}))).then(()=>{ready++;state[i]="✓";stat()}).catch(()=>{failed++;state[i]="ошибка";stat()})});
+ clearPreloads(keep);
+ cards.forEach((c,i)=>{const v=cardVoice(c);cardClips(c).forEach((t,j)=>getClip(t,v,i===0?90-j:40-i*3-j).catch(()=>{}))});
  for(const v of voices)FEEDBACK.forEach((t,i)=>getClip(t,v, i<2?65-i:10-i).catch(()=>{}));
 }
 async function warmAudio(){const el=$('#audioStatus');if(config.engine!=='kokoro'){if(el)el.textContent='Выбери Kokoro в настройках.';return}if(el)el.textContent='Подготовка модели…';try{await getClip('Correct.',activeVoice(),100);if(el?.isConnected)el.textContent='Kokoro готов ✓'}catch(e){if(el?.isConnected)el.textContent='Kokoro не загрузился. Проверь интернет.'}}
