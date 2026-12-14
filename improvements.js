@@ -30,14 +30,14 @@ const ttsPool=new Set();let poolWarm=false,poolCap=12;
 function ttsThreads(){try{const n=Number(localStorage.getItem('sf-tts-threads'));if([1,2,4,8,12].includes(n))return n}catch(e){}return /Android|iPhone|iPad/i.test(navigator.userAgent||'')?2:4}
 function setTtsThreads(v){const n=Number(v);if(![1,2,4,8,12].includes(n))return;try{localStorage.setItem('sf-tts-threads',String(n))}catch(e){}poolCap=12;workerCooldown=0;trimPool();pump();renderTtsPool()}
 function lessonAudioActive(){return !!(S&&$('#in')&&S.q?.length)}
-function poolLimit(){return Math.min(ttsThreads(),poolCap,poolWarm?12:1,lessonAudioActive()?1:12)}
+function poolLimit(){const cores=Math.max(1,navigator.hardwareConcurrency||4);return Math.max(1,Math.min(ttsThreads(),poolCap,poolWarm?12:1,cores))}
 function prioritizeLessonAudio(){
- if(!lessonAudioActive())return;
+ if(!lessonAudioActive()||!micTurn)return;
  const ordered=[...ttsPool].sort((a,b)=>(b.job?.priority??-1)-(a.job?.priority??-1));
  for(const slot of ordered.slice(1)){const j=slot.job;if(j){clearTimeout(j.timer);queue.push(j)}slot.job=null;slot.worker.terminate();ttsPool.delete(slot)}
  renderTtsPool();
 }
-function renderTtsPool(){const el=$('#ttsPoolStatus');if(el)el.textContent='Потоки: '+[...ttsPool].filter(s=>s.job).length+' / '+ttsThreads()+(poolCap<ttsThreads()?' · ограничено до '+poolCap+' после сбоя':'')+' · очередь '+queue.length}
+function renderTtsPool(){const el=$('#ttsPoolStatus');if(el)el.textContent='Потоки: '+[...ttsPool].filter(s=>s.job).length+' / '+poolLimit()+(poolCap<ttsThreads()?' · ограничено до '+poolCap+' после сбоя':'')+' · очередь '+queue.length}
 function trimPool(){const max=poolLimit();for(const slot of [...ttsPool].reverse()){if(ttsPool.size<=max)break;if(!slot.job){slot.worker.terminate();ttsPool.delete(slot)}}}
 
 const FEEDBACK=['Correct.','Not quite.','Try again, or say next.','The answer is.','Try again.','Say your answer first.'];
@@ -123,7 +123,7 @@ function clearPreloads(keep=new Set()){
  for(const j of [...jobs.values()])if(![...ttsPool].some(s=>s.job===j)&&j.priority<100&&!(typeof packBusy!=='undefined'&&packBusy&&j.priority===75)&&!keep.has(j.k)){j.cancelled=true;jobs.delete(j.k);j.reject(Error('Preload replaced'))}
  queue=queue.filter(j=>!j.cancelled);
 }
-function cardClips(c){return c.dlg?[promptText(c),answerText(c,build(c.t,0,'I',Lx(c))),answerText(c,build(c.t,1,'I',Lx(c)))]:[promptText(c),...answerVariants(c).map(s=>answerText(c,s))]}
+function cardClips(c){return answerVariants(c).map(s=>answerText(c,s))}
 function prepareWindow(){
  prioritizeLessonAudio();
  if(config.engine!=='kokoro'||!S?.q.length){clearPreloads();return}

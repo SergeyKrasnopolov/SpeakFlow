@@ -1,12 +1,14 @@
 // Local speech engine. Audio never leaves this worker; no silent cloud fallback.
 let asrWorker=null,asrSeq=0,asrJobs=new Map(),asrPrepared=false,asrPreparing=null,asrStatus='Модель ещё не проверена',asrPercent=0,asrFiles=new Map();
 let localCapture=null,localGeneration=0,localStarting=false;
-function asrEngine(){const v=localStorage.getItem('sf-asr-engine');return ['whisper','base','native','system'].includes(v)?v:'system'}
+function asrEngine(){const v=localStorage.getItem('sf-asr-engine');return ['vosk','whisper','base','native','system'].includes(v)?v:'system'}
 function isWhisperEngine(){return ['whisper','base'].includes(asrEngine())}
-function setAsrEngine(v){if(v!==asrEngine()){if(asrPreparing){asrStatus='Дождись завершения текущей загрузки';refreshOfflineSettings();return}if(asrWorker)asrFail(Error('Движок изменён'));asrPrepared=false;asrPercent=0;asrFiles.clear();localStorage.setItem('sf-asr-engine',['whisper','base','native','system'].includes(v)?v:'system');asrStatus='Движок ещё не проверен';}refreshOfflineSettings()}
+function isLocalCaptureEngine(){return isWhisperEngine()||asrEngine()==='vosk'}
+function startSelectedLocal(tok,hf){return asrEngine()==='vosk'?startVosk(tok,hf):startLocalRecognition(tok,hf)}
+function setAsrEngine(v){if(v!==asrEngine()){if(asrPreparing){asrStatus='Дождись завершения текущей загрузки';refreshOfflineSettings();return}if(asrWorker)asrFail(Error('Движок изменён'));asrPrepared=false;asrPercent=0;asrFiles.clear();localStorage.setItem('sf-asr-engine',['vosk','whisper','base','native','system'].includes(v)?v:'system');asrStatus='Движок ещё не проверен';}refreshOfflineSettings()}
 function configureNativeRecognition(r){if(asrEngine()!=='native')return;if(!('processLocally' in r))throw Error('Браузер не поддерживает локальное распознавание. Выбери Whisper.');r.processLocally=true;}
 async function prepareSelectedAsr(){
- if(isWhisperEngine())return prepareWhisper();
+ if(asrEngine()==='vosk')return prepareVosk();if(isWhisperEngine())return prepareWhisper();
  if(asrEngine()==='system'){asrStatus='Системное распознавание может использовать сеть';asrPercent=0;renderAsr();return}
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR||typeof SR.available!=='function'||typeof SR.install!=='function'||!('processLocally' in SR.prototype)){asrStatus='Локальный движок не поддерживается этим браузером. Выбери Whisper.';asrPercent=0;renderAsr();return}
@@ -15,7 +17,7 @@ async function prepareSelectedAsr(){
 }
 function renderAsr(){const el=$('#asrStatus'),bar=$('#asrProgress');if(el)el.textContent=asrStatus;if(bar)bar.value=asrPercent}
 function asrFail(e){if(asrWorker)asrWorker.terminate();asrWorker=null;asrPrepared=false;for(const j of asrJobs.values()){clearTimeout(j.timer);j.reject(e)}asrJobs.clear()}
-function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=2.9',location.href),{type:'module'});
+function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=3.0',location.href),{type:'module'});
  asrWorker.onerror=e=>asrFail(Error(e.message||'Whisper worker error'));
  asrWorker.onmessage=e=>{const m=e.data;if(m.type==='progress'){if(m.file&&m.total>0)asrFiles.set(m.file,[m.loaded||0,m.total]);const a=[...asrFiles.values()];if(a.length)asrPercent=Math.min(99,Math.round(a.reduce((s,x)=>s+x[0],0)/a.reduce((s,x)=>s+x[1],0)*100));asrStatus='Whisper: '+(m.file||m.status||'подготовка')+' · '+asrPercent+'%';renderAsr();return}
  const j=asrJobs.get(m.id);if(!j)return;clearTimeout(j.timer);asrJobs.delete(m.id);m.error?j.reject(Error(m.error)):j.resolve(m)};
@@ -26,7 +28,7 @@ function prepareWhisper(){if(asrPrepared)return Promise.resolve(true);if(asrPrep
  asrStatus='Загрузка модели и проверка запуска…';asrPercent=0;asrFiles.clear();renderAsr();
  asrPreparing=asrRequest('prepare').then(()=>{asrPrepared=true;asrPercent=100;asrStatus='Whisper '+(asrEngine()==='base'?'Base':'Tiny')+' готов ✓ · проверь работу без сети';renderAsr();return true}).catch(e=>{asrStatus='Ошибка Whisper: '+String(e.message||e);renderAsr();return false}).finally(()=>{asrPreparing=null});return asrPreparing}
 function refreshOfflineSettings(){const s=$('#asrEngine');if(s)s.value=asrEngine();renderAsr();renderPack();scanPack()}
-function stopLocalRecognition(){localGeneration++;localStarting=false;const c=localCapture;localCapture=null;if(c){c.stream?.getTracks().forEach(t=>t.stop());try{c.node?.disconnect();c.source?.disconnect();c.mute?.disconnect();c.ctx?.close()}catch(e){}}ron=false}
+function stopLocalRecognition(){localGeneration++;localStarting=false;const c=localCapture;localCapture=null;if(c){clearTimeout(c.finishTimer);clearTimeout(c.commandTimer);try{c.vosk?.remove()}catch(e){}c.stream?.getTracks().forEach(t=>t.stop());try{c.node?.disconnect();c.source?.disconnect();c.mute?.disconnect();c.ctx?.close()}catch(e){}}ron=false}
 function downsample(frames,rate){let len=frames.reduce((n,f)=>n+f.length,0),x=new Float32Array(len),off=0;for(const f of frames){x.set(f,off);off+=f.length}if(rate===16000)return x;const ratio=rate/16000,y=new Float32Array(Math.floor(x.length/ratio));for(let i=0;i<y.length;i++){const a=Math.floor(i*ratio),b=Math.max(a+1,Math.min(x.length,Math.floor((i+1)*ratio)));let sum=0;for(let j=a;j<b;j++)sum+=x[j];y[i]=sum/(b-a)}return y}
 function validCapture(c){return localCapture===c&&c.gen===localGeneration&&(!c.hf||S?.hf&&S.tok===c.tok)}
 function localLabel(s){const el=$('#ml');if(el)el.textContent=s}
@@ -35,7 +37,7 @@ function drainLocal(c){if(c.busy||!validCapture(c)||!c.queue.length)return;c.bus
  const input=$('#in');if(!input)return;if(input.value!==c.shown)c.raw=input.value;const all=[c.raw,t].filter(Boolean).join(' ');c.raw=all;c.shown=visibleSpeech(all);input.value=c.shown;const p=splitCommand(all);if(p.cmd&&(c.hf||p.cmd==='check')){input.value=p.answer;stopRec();if(c.hf)hfCommand(p.cmd,c.tok);else check();return}
  }).catch(e=>{if(validCapture(c)){if(c.hf)hfPause();else stopRec();localLabel('Whisper: '+String(e.message||e))}}).finally(()=>{c.busy=false;window.sfAsrBusy=false;if(validCapture(c)){if(c.queue.length){drainLocal(c);return}if(c.finishing){finishLocalCapture(c)}else localLabel(c.hf?speechHint():'Whisper · слушаю…')}pump()});
 }
-function flushLocal(c){if(c.frames.length&&c.speechMs>=180){const a=downsample(c.frames,c.ctx.sampleRate);c.lastSpeechMs=c.speechMs;if(c.queue.length<8)c.queue.push(a);else localLabel('Whisper не успевает — говори медленнее')}c.frames=[];c.speechMs=0;c.quiet=0;c.started=false;drainLocal(c)}
+function flushLocal(c){if(c.frames.length&&c.speechMs>=180){const a=downsample(c.frames,c.ctx.sampleRate);c.lastSpeechMs=c.speechMs;if(c.queue.length<8)c.queue.push(a);else{const old=c.queue.pop(),combined=new Float32Array(old.length+a.length);combined.set(old);combined.set(a,old.length);c.queue.push(combined)}}c.frames=[];c.speechMs=0;c.quiet=0;c.started=false;drainLocal(c)}
 async function startLocalRecognition(tok,hf){if(!hf)cancelAudio();stopRec();const gen=++localGeneration;localStarting=true;beginMicTurn();localLabel('Whisper: подготовка модели…');const ok=await prepareWhisper();if(gen!==localGeneration||hf&&(!S?.hf||S.tok!==tok))return;if(!ok){localStarting=false;endMicTurn();if(hf)hfPause();localLabel(asrStatus);return}
  let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});if(gen!==localGeneration){stream.getTracks().forEach(t=>t.stop());return}
  const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC();await ctx.resume();if(gen!==localGeneration){stream.getTracks().forEach(t=>t.stop());ctx.close();return}
@@ -50,7 +52,69 @@ async function startLocalRecognition(tok,hf){if(!hf)cancelAudio();stopRec();cons
  source.connect(node);node.connect(mute);mute.connect(ctx.destination);ron=true;$('#mic')?.classList.add('rec');if(hf)$('#mic').onclick=()=>finishLocalManual(true);micVisual('listening',0);localLabel(hf?speechHint():'Whisper · говори, нажми микрофон для завершения');
  }catch(e){stream?.getTracks().forEach(t=>t.stop());if(gen!==localGeneration)return;localStarting=false;if(hf)hfPause();else stopRec();localLabel('Микрофон: '+String(e.message||e))}}
 function finishLocalCapture(c){if(!validCapture(c))return;const shouldCheck=c.checkAfter,hf=c.hf,tok=c.tok;stopRec();if(shouldCheck){if(hf)hfJudge(tok);else check()}else localLabel('Распознано · проверь ответ')}
-function finishLocalManual(checkAfter=false){const c=localCapture;if(!c)return;c.finishing=true;c.checkAfter=!!(c.checkAfter||checkAfter);localLabel('Завершаю распознавание…');flushLocal(c);if(!c.busy&&!c.queue.length)finishLocalCapture(c)}
+function finishLocalManual(checkAfter=false){const c=localCapture;if(!c)return;if(c.vosk){finishVosk(c,checkAfter);return}c.finishing=true;c.checkAfter=!!(c.checkAfter||checkAfter);localLabel('Завершаю распознавание…');flushLocal(c);if(!c.busy&&!c.queue.length)finishLocalCapture(c)}
+
+
+// Vosk browser streaming (small English acoustic model, Apache-2.0).
+const VOSK_JS='https://cdn.jsdelivr.net/npm/vosk-browser@0.0.5/dist/vosk.js';
+const VOSK_MODEL='https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz';
+let voskModel=null,voskLoading=null;
+async function loadVoskScript(){
+ if(window.Vosk)return;
+ await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=VOSK_JS;s.onload=resolve;s.onerror=()=>{s.remove();reject(Error('Не удалось загрузить Vosk'))};document.head.appendChild(s)});
+}
+async function prepareVosk(){
+ if(voskModel)return true;if(voskLoading)return voskLoading;
+ asrStatus='Vosk: загрузка модели (~40 МБ)…';asrPercent=0;renderAsr();
+ voskLoading=(async()=>{await loadVoskScript();const c=await caches.open('sf-model-runtime-v1');let r=await c.match(VOSK_MODEL);
+ if(!r){r=await fetch(VOSK_MODEL);if(!r.ok)throw Error('Модель Vosk: HTTP '+r.status);await c.put(VOSK_MODEL,r.clone())}
+ asrPercent=80;asrStatus='Vosk: распаковка и запуск…';renderAsr();
+ // The worker fetches an absolute same-origin blob URL, backed by Cache Storage.
+ const blob=await r.blob(),url=URL.createObjectURL(blob);
+ try{voskModel=await window.Vosk.createModel(url)}finally{URL.revokeObjectURL(url)}
+ voskModel.setLogLevel?.(-1);asrPercent=100;asrStatus='Vosk готов · потоковое распознавание';renderAsr();return true
+ })().catch(e=>{voskModel=null;asrStatus='Vosk: '+String(e.message||e);renderAsr();return false}).finally(()=>{voskLoading=null});
+ return voskLoading;
+}
+function voskText(c){return [c.raw,c.partial].filter(Boolean).join(' ').trim()}
+function showVosk(c,final=false){
+ if(!validCapture(c))return;const text=voskText(c),input=$('#in');if(!input)return;
+ c.shown=visibleSpeech(text);input.value=c.shown;clearTimeout(c.commandTimer);
+ const p=splitCommand(text);
+ if(p.cmd&&(c.hf||p.cmd==='check')){
+  const execute=()=>{if(!validCapture(c)||voskText(c)!==text)return;input.value=p.answer;const hf=c.hf,tok=c.tok;stopRec();if(hf)hfCommand(p.cmd,tok);else check()};
+  if(final)execute();else c.commandTimer=setTimeout(execute,220);
+ }
+}
+function finishVosk(c,checkAfter){
+ if(!validCapture(c))return;c.checkAfter=!!(c.checkAfter||checkAfter);if(c.finishing)return;c.finishing=true;clearTimeout(c.commandTimer);
+ localLabel('Завершаю распознавание…');micVisual('processing');
+ const complete=()=>{if(!validCapture(c))return;const text=voskText(c),p=splitCommand(text);$('#in').value=p.cmd?p.answer:visibleSpeech(text);finishLocalCapture(c)};
+ c.finishTimer=setTimeout(complete,450);
+ try{if(typeof c.vosk.retrieveFinalResult==='function')c.vosk.retrieveFinalResult()}catch(e){}
+}
+async function startVosk(tok,hf){
+ if(!hf)cancelAudio();stopRec();const gen=++localGeneration;localStarting=true;beginMicTurn();localLabel('Vosk: подготовка…');
+ const ok=await prepareVosk();if(gen!==localGeneration||hf&&(!S?.hf||S.tok!==tok))return;
+ if(!ok){localStarting=false;endMicTurn();if(hf)hfPause();localLabel(asrStatus);return}
+ let stream,ctx,recognizer;
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({video:false,audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+  if(gen!==localGeneration){stream.getTracks().forEach(t=>t.stop());return}
+  const AC=window.AudioContext||window.webkitAudioContext;ctx=new AC();await ctx.resume();
+  if(gen!==localGeneration){stream.getTracks().forEach(t=>t.stop());ctx.close();return}
+  recognizer=new voskModel.KaldiRecognizer(ctx.sampleRate);
+  const source=ctx.createMediaStreamSource(stream),node=ctx.createScriptProcessor(4096,1,1),mute=ctx.createGain();mute.gain.value=0;
+  const c={gen,tok,hf,stream,ctx,source,node,mute,vosk:recognizer,raw:$('#in')?.value.trim()||'',partial:'',lastVoice:performance.now(),heard:false,finishing:false};localCapture=c;localStarting=false;
+  recognizer.on('partialresult',m=>{if(!validCapture(c))return;c.partial=String(m.result?.partial||'').trim();showVosk(c)});
+  recognizer.on('result',m=>{if(!validCapture(c))return;const t=String(m.result?.text||'').trim();if(t)c.raw=[c.raw,t].filter(Boolean).join(' ');c.partial='';showVosk(c,true);if(validCapture(c)&&c.finishing)finishLocalCapture(c)});
+  node.onaudioprocess=e=>{if(!validCapture(c)||c.finishing)return;const data=e.inputBuffer.getChannelData(0);let sum=0;for(let i=0;i<data.length;i++)sum+=data[i]*data[i];const rms=Math.sqrt(sum/data.length),now=performance.now(),loud=rms>.012;if(loud){c.heard=true;c.lastVoice=now}if(now-meterAt>80){meterAt=now;micVisual(loud?'speech':'listening',Math.min(1,rms*8))}
+   try{recognizer.acceptWaveform(e.inputBuffer)}catch(err){stopRec();if(hf)hfPause();localLabel('Vosk: '+String(err.message||err));return}
+   if(hf&&pauseEnabled()&&c.heard&&!loud&&now-c.lastVoice>=voicePrefs.pause*1000&&voskText(c))finishVosk(c,true)
+  };
+  source.connect(node);node.connect(mute);mute.connect(ctx.destination);ron=true;$('#mic')?.classList.add('rec');if(hf)$('#mic').onclick=()=>finishVosk(c,true);micVisual('listening',0);localLabel(hf?speechHint():'Говори — текст появляется на лету');
+ }catch(e){try{recognizer?.remove();stream?.getTracks().forEach(t=>t.stop());ctx?.close()}catch(err){}if(gen!==localGeneration)return;stopRec();if(hf)hfPause();localLabel('Vosk: '+String(e.message||e))}
+}
 
 // Portable binary audio package: length-prefixed JSON manifest, then WAV files.
 const PACK_MAGIC='SFAUDIO1';let packRun=0,packBusy=false,packMessage='Проверяю кеш…',packReady=0,packTotal=0,packBytes=0,packScan=0;
