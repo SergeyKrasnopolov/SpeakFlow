@@ -81,7 +81,7 @@ function ruPrompt(c){
  const mark=['вчера','каждый день','завтра'][c.t],neg=c.y===1?'не ':'',question=c.y===2?'?':'.';
  if(!row){const phrase=L.ru?.trim()||[L.b,xs(L,k)].filter(Boolean).join(' ');return (c.dlg?'Ответь о себе: ': '')+sub+' · '+phrase+' · '+RU_T[c.t].toLowerCase()+' · '+RU_Y[c.y].toLowerCase()+question}
  const ix=Object.keys(RU_SUB).indexOf(k);let verb;
- if(c.t===0)verb=row[k==='she'?9:k==='we'||k==='they'?10:8];
+ if(c.t===0)verb=k==='I'||k==='you'?row[8]+'(а)':row[k==='she'?9:k==='we'||k==='they'?10:8];
  else if(c.t===1)verb=row[2+ix];
  else verb=['буду','будешь','будет','будет','будем','будут'][ix]+' '+row[0];
  return sub+' '+neg+verb+' '+row[1]+' '+mark+question;

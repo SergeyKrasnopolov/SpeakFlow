@@ -5,7 +5,7 @@ function asrEngine(){const v=localStorage.getItem('sf-asr-engine');return ['vosk
 function isWhisperEngine(){return ['whisper','base'].includes(asrEngine())}
 function isLocalCaptureEngine(){return isWhisperEngine()||asrEngine()==='vosk'}
 function startSelectedLocal(tok,hf){return asrEngine()==='vosk'?startVosk(tok,hf):startLocalRecognition(tok,hf)}
-function setAsrEngine(v){if(v!==asrEngine()){if(asrPreparing){asrStatus='Дождись завершения текущей загрузки';refreshOfflineSettings();return}if(asrWorker)asrFail(Error('Движок изменён'));asrPrepared=false;asrPercent=0;asrFiles.clear();localStorage.setItem('sf-asr-engine',['vosk','whisper','base','native','system'].includes(v)?v:'system');asrStatus='Движок ещё не проверен';}refreshOfflineSettings()}
+function setAsrEngine(v){if(v!==asrEngine()){if(asrPreparing||voskLoading){asrStatus='Дождись завершения текущей загрузки';refreshOfflineSettings();return}if(asrWorker)asrFail(Error('Движок изменён'));if(voskModel&&v!=='vosk'){try{voskModel.terminate()}catch(e){}voskModel=null}asrPrepared=false;asrPercent=0;asrFiles.clear();localStorage.setItem('sf-asr-engine',['vosk','whisper','base','native','system'].includes(v)?v:'system');asrStatus='Движок ещё не проверен';}refreshOfflineSettings()}
 function configureNativeRecognition(r){if(asrEngine()!=='native')return;if(!('processLocally' in r))throw Error('Браузер не поддерживает локальное распознавание. Выбери Whisper.');r.processLocally=true;}
 async function prepareSelectedAsr(){
  if(asrEngine()==='vosk')return prepareVosk();if(isWhisperEngine())return prepareWhisper();
@@ -17,7 +17,7 @@ async function prepareSelectedAsr(){
 }
 function renderAsr(){const el=$('#asrStatus'),bar=$('#asrProgress');if(el)el.textContent=asrStatus;if(bar)bar.value=asrPercent}
 function asrFail(e){if(asrWorker)asrWorker.terminate();asrWorker=null;asrPrepared=false;for(const j of asrJobs.values()){clearTimeout(j.timer);j.reject(e)}asrJobs.clear()}
-function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=3.0',location.href),{type:'module'});
+function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=3.0.1',location.href),{type:'module'});
  asrWorker.onerror=e=>asrFail(Error(e.message||'Whisper worker error'));
  asrWorker.onmessage=e=>{const m=e.data;if(m.type==='progress'){if(m.file&&m.total>0)asrFiles.set(m.file,[m.loaded||0,m.total]);const a=[...asrFiles.values()];if(a.length)asrPercent=Math.min(99,Math.round(a.reduce((s,x)=>s+x[0],0)/a.reduce((s,x)=>s+x[1],0)*100));asrStatus='Whisper: '+(m.file||m.status||'подготовка')+' · '+asrPercent+'%';renderAsr();return}
  const j=asrJobs.get(m.id);if(!j)return;clearTimeout(j.timer);asrJobs.delete(m.id);m.error?j.reject(Error(m.error)):j.resolve(m)};
@@ -56,24 +56,37 @@ function finishLocalManual(checkAfter=false){const c=localCapture;if(!c)return;i
 
 
 // Vosk browser streaming (small English acoustic model, Apache-2.0).
-const VOSK_JS='https://cdn.jsdelivr.net/npm/vosk-browser@0.0.5/dist/vosk.js';
-const VOSK_MODEL='https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz';
+const VOSK_JS='https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js';
+const VOSK_MODEL='https://fiddle-app.github.io/voice-models/vosk-model-small-en-us-0.15.tar.gz';
 let voskModel=null,voskLoading=null;
-async function loadVoskScript(){
- if(window.Vosk)return;
- await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=VOSK_JS;s.onload=resolve;s.onerror=()=>{s.remove();reject(Error('Не удалось загрузить Vosk'))};document.head.appendChild(s)});
+let voskScriptPromise=null;
+function loadVoskScript(){
+ if(window.Vosk?.Model)return Promise.resolve();
+ if(voskScriptPromise)return voskScriptPromise;
+ voskScriptPromise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=VOSK_JS;s.async=true;let done=false;const finish=e=>{if(done)return;done=true;clearTimeout(timer);if(e){s.remove();reject(e)}else resolve()};const timer=setTimeout(()=>finish(Error('Загрузка библиотеки Vosk не завершилась')),30000);s.onload=()=>window.Vosk?.Model?finish():finish(Error('Vosk недоступен'));s.onerror=()=>finish(Error('Не удалось загрузить Vosk'));document.head.appendChild(s)}).catch(e=>{voskScriptPromise=null;throw e});return voskScriptPromise
 }
+function voskStatus(text,percent){if(asrEngine()!=='vosk')return;asrStatus=text;asrPercent=percent;renderAsr()}
 async function prepareVosk(){
- if(voskModel)return true;if(voskLoading)return voskLoading;
- asrStatus='Vosk: загрузка модели (~40 МБ)…';asrPercent=0;renderAsr();
- voskLoading=(async()=>{await loadVoskScript();const c=await caches.open('sf-model-runtime-v1');let r=await c.match(VOSK_MODEL);
- if(!r){r=await fetch(VOSK_MODEL);if(!r.ok)throw Error('Модель Vosk: HTTP '+r.status);await c.put(VOSK_MODEL,r.clone())}
- asrPercent=80;asrStatus='Vosk: распаковка и запуск…';renderAsr();
- // The worker fetches an absolute same-origin blob URL, backed by Cache Storage.
- const blob=await r.blob(),url=URL.createObjectURL(blob);
- try{voskModel=await window.Vosk.createModel(url)}finally{URL.revokeObjectURL(url)}
- voskModel.setLogLevel?.(-1);asrPercent=100;asrStatus='Vosk готов · потоковое распознавание';renderAsr();return true
- })().catch(e=>{voskModel=null;asrStatus='Vosk: '+String(e.message||e);renderAsr();return false}).finally(()=>{voskLoading=null});
+ if(voskModel?.ready){voskStatus('Vosk готов · локальное распознавание',100);return true}if(voskLoading)return voskLoading;
+ voskStatus('Vosk: загрузка модели (~40 МБ)…',0);
+ voskLoading=(async()=>{await loadVoskScript();const cache=await caches.open('sf-model-runtime-v1');let r=await cache.match(VOSK_MODEL);
+ if(!r){
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),180000);
+  try{r=await fetch(VOSK_MODEL,{signal:abort.signal,credentials:'omit'});if(!r.ok)throw Error('Модель Vosk: HTTP '+r.status);
+   const length=Number(r.headers.get('Content-Length'))||41116628;
+   if(r.body){const reader=r.body.getReader(),parts=[];let n=0,last=0;
+    while(true){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>65*1048576)throw Error('Неожиданный размер модели');parts.push(value);if(Date.now()-last>200){last=Date.now();voskStatus('Vosk: '+(n/1048576).toFixed(1)+' МБ загружено',Math.min(79,Math.round(n/length*79)))}}
+    if(n<20*1048576)throw Error('Модель неполная');await cache.put(VOSK_MODEL,new Response(new Blob(parts,{type:'application/gzip'}),{headers:{'Content-Type':'application/gzip'}}));
+   }else await cache.put(VOSK_MODEL,r.clone());
+  }finally{clearTimeout(timer)}
+ }
+ voskStatus('Vosk: распаковка и запуск…',80);
+ const url=new URL('./__models__/vosk-en-015.tar.gz',location.href).href;
+ const m=new window.Vosk.Model(navigator.serviceWorker?.controller?url:VOSK_MODEL,-1);
+ try{await new Promise((resolve,reject)=>{let done=false,timer;const end=e=>{if(done)return;done=true;clearTimeout(timer);e?reject(e):resolve()};timer=setTimeout(()=>end(Error('Vosk: запуск не завершился')),90000);m.on('load',e=>e.result?end():end(Error('Vosk: не удалось загрузить модель')));m.on('error',e=>end(Error(e.error||'Ошибка Vosk')));if(m.ready)end()});voskModel=m}
+ catch(e){try{m.terminate()}catch(_){}throw e}
+ voskStatus('Vosk готов · потоковое локальное распознавание',100);return true
+ })().catch(e=>{voskModel=null;voskStatus('Vosk: '+String(e.message||e)+' · выбери браузерный движок',0);return false}).finally(()=>{voskLoading=null});
  return voskLoading;
 }
 function voskText(c){return [c.raw,c.partial].filter(Boolean).join(' ').trim()}
@@ -83,14 +96,14 @@ function showVosk(c,final=false){
  const p=splitCommand(text);
  if(p.cmd&&(c.hf||p.cmd==='check')){
   const execute=()=>{if(!validCapture(c)||voskText(c)!==text)return;input.value=p.answer;const hf=c.hf,tok=c.tok;stopRec();if(hf)hfCommand(p.cmd,tok);else check()};
-  if(final)execute();else c.commandTimer=setTimeout(execute,220);
+  if(final)execute();else if(p.cmd==='check')c.commandTimer=setTimeout(()=>{if(validCapture(c)&&voskText(c)===text)finishVosk(c,true)},220);
  }
 }
 function finishVosk(c,checkAfter){
  if(!validCapture(c))return;c.checkAfter=!!(c.checkAfter||checkAfter);if(c.finishing)return;c.finishing=true;clearTimeout(c.commandTimer);
  localLabel('Завершаю распознавание…');micVisual('processing');
  const complete=()=>{if(!validCapture(c))return;const text=voskText(c),p=splitCommand(text);$('#in').value=p.cmd?p.answer:visibleSpeech(text);finishLocalCapture(c)};
- c.finishTimer=setTimeout(complete,450);
+ c.finishTimer=setTimeout(complete,1500);
  try{if(typeof c.vosk.retrieveFinalResult==='function')c.vosk.retrieveFinalResult()}catch(e){}
 }
 async function startVosk(tok,hf){
@@ -106,6 +119,7 @@ async function startVosk(tok,hf){
   recognizer=new voskModel.KaldiRecognizer(ctx.sampleRate);
   const source=ctx.createMediaStreamSource(stream),node=ctx.createScriptProcessor(4096,1,1),mute=ctx.createGain();mute.gain.value=0;
   const c={gen,tok,hf,stream,ctx,source,node,mute,vosk:recognizer,raw:$('#in')?.value.trim()||'',partial:'',lastVoice:performance.now(),heard:false,finishing:false};localCapture=c;localStarting=false;
+  recognizer.on('error',m=>{if(validCapture(c)){stopRec();if(hf)hfPause();localLabel('Vosk: '+String(m.error||'ошибка распознавания'))}});
   recognizer.on('partialresult',m=>{if(!validCapture(c))return;c.partial=String(m.result?.partial||'').trim();showVosk(c)});
   recognizer.on('result',m=>{if(!validCapture(c))return;const t=String(m.result?.text||'').trim();if(t)c.raw=[c.raw,t].filter(Boolean).join(' ');c.partial='';showVosk(c,true);if(validCapture(c)&&c.finishing)finishLocalCapture(c)});
   node.onaudioprocess=e=>{if(!validCapture(c)||c.finishing)return;const data=e.inputBuffer.getChannelData(0);let sum=0;for(let i=0;i<data.length;i++)sum+=data[i]*data[i];const rms=Math.sqrt(sum/data.length),now=performance.now(),loud=rms>.012;if(loud){c.heard=true;c.lastVoice=now}if(now-meterAt>80){meterAt=now;micVisual(loud?'speech':'listening',Math.min(1,rms*8))}
