@@ -16,3 +16,9 @@ Links are references, not substitutes for required license texts, copyright noti
 ## Learning content
 
 General grammar concepts and teaching methods are distinct from protected lesson texts, exercises, tables, graphics, recordings and branding. Verify the origin and distribution rights of all bundled material; no third-party content or branding is licensed by the root license. Users retain their rights in their own content.
+
+## Optional Russian speech synthesis
+
+- Supertonic 3, pinned model revision [`feb60dc`](https://huggingface.co/Supertone/supertonic-3/tree/feb60dc71302ce7b6144d8e4d514790a6fbf17ca), approximately 398 MB ONNX weights, fetched from the upstream publisher when the user explicitly generates Russian audio. [Model license: Open RAIL-M](https://huggingface.co/Supertone/supertonic-3/blob/feb60dc71302ce7b6144d8e4d514790a6fbf17ca/LICENSE); usage restrictions apply. Model files are not included in the repository or portable audio packs.
+- Browser inference helper adapted from [Supertonic, commit 1e9799e](https://github.com/supertone-oss-archive/supertonic/blob/1e9799e964ea4c0dad7cde993b65c3c813a7b373/web/helper.js), MIT, Copyright (c) 2025 Supertone Inc. Full license: [vendor/supertonic.LICENSE](vendor/supertonic.LICENSE). Changes: pinned CDN imports, single-thread WASM and local model asset caching.
+- [ONNX Runtime Web 1.22.0](https://github.com/microsoft/onnxruntime/tree/v1.22.0), MIT, downloaded at runtime. [License](https://github.com/microsoft/onnxruntime/blob/v1.22.0/LICENSE).

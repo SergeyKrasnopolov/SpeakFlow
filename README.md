@@ -27,3 +27,6 @@ Whisper Tiny English is optional, uses local WASM inference and initial model do
 
 ## v3.0.2 — Prompt language and retry
 Russian translation prompts or English sentence-building instructions, saved per device. The answer remains English. Optional matching time markers (including every day) are accepted. Nine supplemental it cards cover all three tenses and sentence types; existing progress is retained. The retry button clears the draft and starts speech recognition again. Audio preloading remains active without the technical status line on lesson cards.
+
+## v3.0.3 — Russian audio packs
+Audio packs can generate English answers and prompts (Kokoro), Russian prompts (Supertonic 3), or both. The Russian model is optional and approximately 400 MB; generate on a PC, then export/import the .sfaudio pack on a phone. Playback prefers cached Russian prompts; without a cached recording, the system Russian voice remains available. No microphone audio or prompt text is sent to the model host. Model files are fetched directly from the pinned upstream revision. The model is subject to Open RAIL-M; see its license before enabling generation. English-only packs remain compatible.

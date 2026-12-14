@@ -17,7 +17,7 @@ async function prepareSelectedAsr(){
 }
 function renderAsr(){const el=$('#asrStatus'),bar=$('#asrProgress');if(el)el.textContent=asrStatus;if(bar)bar.value=asrPercent}
 function asrFail(e){if(asrWorker)asrWorker.terminate();asrWorker=null;asrPrepared=false;for(const j of asrJobs.values()){clearTimeout(j.timer);j.reject(e)}asrJobs.clear()}
-function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=3.0.2',location.href),{type:'module'});
+function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=3.0.3',location.href),{type:'module'});
  asrWorker.onerror=e=>asrFail(Error(e.message||'Whisper worker error'));
  asrWorker.onmessage=e=>{const m=e.data;if(m.type==='progress'){if(m.file&&m.total>0)asrFiles.set(m.file,[m.loaded||0,m.total]);const a=[...asrFiles.values()];if(a.length)asrPercent=Math.min(99,Math.round(a.reduce((s,x)=>s+x[0],0)/a.reduce((s,x)=>s+x[1],0)*100));asrStatus='Whisper: '+(m.file||m.status||'подготовка')+' · '+asrPercent+'%';renderAsr();return}
  const j=asrJobs.get(m.id);if(!j)return;clearTimeout(j.timer);asrJobs.delete(m.id);m.error?j.reject(Error(m.error)):j.resolve(m)};
@@ -131,20 +131,69 @@ async function startVosk(tok,hf){
 }
 
 // Portable binary audio package: length-prefixed JSON manifest, then WAV files.
+
+// Russian prompts use independent cache keys, so older Kokoro packs remain valid.
+const RU_MODEL='supertonic-3-ru-feb60dc-v1';
+let ruWorker=null,ruJob=null,ruSerial=0;
+function ruClipKey(t,v,rate=config.rate){return JSON.stringify([RU_MODEL,v,rate,t.trim()])}
+function closeRuWorker(error){
+ const job=ruJob;ruJob=null;if(job){clearTimeout(job.timer);job.reject(error||Error('Russian generation stopped'))}
+ ruWorker?.terminate();ruWorker=null;
+}
+function synthesizeRussian(t,v,rate){
+ if(ruJob)return Promise.reject(Error('Russian model is already busy'));
+ return new Promise((resolve,reject)=>{
+  try{
+   if(!ruWorker){
+    const w=new Worker(new URL('./ru-tts-worker.js?v=3.0.3',location.href),{type:'module'});ruWorker=w;
+    w.onerror=e=>closeRuWorker(Error(e.message||'Russian TTS worker failed'));
+    w.onmessage=e=>{if(ruWorker!==w)return;const m=e.data;if(m.type==='progress'){if(packBusy)packStatus(m.message+' · '+packReady+'/'+packTotal);return}
+     const j=ruJob;if(!j||m.id!==j.id)return;clearTimeout(j.timer);ruJob=null;
+     if(m.error)j.reject(Error(m.error));else if(m.blob instanceof Blob&&m.blob.size>44)j.resolve(m.blob);else j.reject(Error('Empty Russian WAV'));
+    };
+   }
+   const id=++ruSerial;ruJob={id,resolve,reject,timer:setTimeout(()=>closeRuWorker(Error('Russian model timed out (10 min)')),600000)};
+   ruWorker.postMessage({id,text:t,voice:v,rate});
+  }catch(e){if(ruJob)closeRuWorker(e);else reject(e)}
+ });
+}
+async function getRussianClip(t,v,rate=config.rate){const k=ruClipKey(t,v,rate),cached=await diskGet(k);if(cached)return cached;const blob=await synthesizeRussian(t,v,rate);await diskPut(k,blob);return blob}
+function russianPackAllowed(){try{return localStorage.getItem('sf-ru-terms-feb60dc')==='1'}catch(_){return false}}
+function acceptRussianModel(){if(russianPackAllowed())return true;const accepted=confirm('Русский Supertonic 3: около 400 МБ, локальная генерация. Модель предоставляется по Open RAIL-M с ограничениями использования. Ознакомься с лицензией по ссылке в настройках. Продолжить загрузку?');if(accepted)try{localStorage.setItem('sf-ru-terms-feb60dc','1')}catch(_){}return accepted}
+
 const PACK_MAGIC='SFAUDIO1';let packRun=0,packBusy=false,packMessage='Проверяю кеш…',packReady=0,packTotal=0,packBytes=0,packScan=0;
-function packEntries(){const result=new Map();const cards=D.cards.filter(c=>Lx(c));for(const c of cards){const v=cardVoice(c);for(const t of cardClips(c))result.set(clipKey(t,v),{t,v});}const voices=new Set(cards.map(cardVoice));for(const v of voices)for(const t of FEEDBACK)result.set(clipKey(t,v),{t,v});return result}
-function renderPack(){const el=$('#packStatus'),bar=$('#packProgress');if(el)el.textContent=packMessage;if(bar)bar.value=packTotal?100*packReady/packTotal:0;const s=$('#summary-packs');if(s)s.textContent=packTotal?packReady+' / '+packTotal+' аудиофайлов':'Подготовка и перенос аудио'}
+let packScope='all';try{const p=localStorage.getItem('sf-audio-pack-scope');if(['all','en','ru'].includes(p))packScope=p}catch(_){}
+function setPackScope(v){if(packBusy||!['all','en','ru'].includes(v))return;packScope=v;try{localStorage.setItem('sf-audio-pack-scope',v)}catch(_){}scanPack()}
+function packEntries(scope=packScope){
+ const result=new Map(),cards=D.cards.filter(c=>Lx(c)),rate=config.rate;
+ for(const c of cards){const v=cardVoice(c);
+  if(scope!=='ru'){for(const t of [...new Set([...answerVariants(c).map(s=>answerText(c,s)),promptText(c)])])result.set(clipKey(t,v,rate),{t,v,rate,lang:'en'})}
+  if(scope!=='en'){const t=ruPrompt(c);result.set(ruClipKey(t,v,rate),{t,v,rate,lang:'ru'})}
+ }
+ if(scope!=='ru'){for(const v of new Set(cards.map(cardVoice)))for(const t of FEEDBACK)result.set(clipKey(t,v,rate),{t,v,rate,lang:'en'})}
+ return result
+}
+function renderPack(){const choice=$('#packScope');if(choice){choice.disabled=packBusy;choice.value=packScope}const el=$('#packStatus'),bar=$('#packProgress');if(el)el.textContent=packMessage;if(bar)bar.value=packTotal?100*packReady/packTotal:0;const s=$('#summary-packs');if(s)s.textContent=packTotal?packReady+' / '+packTotal+' аудиофайлов':'Подготовка и перенос аудио'}
 function packStatus(s){packMessage=s;renderPack()}
 async function scanPack(){if(packBusy||!$('#packStatus'))return;const scan=++packScan,entries=packEntries();let n=0,bytes=0;packTotal=entries.size;try{const c=await caches.open(CLIPS);for(const k of entries.keys()){const r=await c.match(clipURL(k));if(r){n++;const size=Number(r.headers.get('Content-Length'));if(size)bytes+=size}}if(scan!==packScan||packBusy)return;packReady=n;packBytes=bytes;packStatus('Готово '+n+' из '+packTotal+' аудиофайлов · '+D.cards.length+' карточек')}catch(e){if(scan===packScan)packStatus('Кеш недоступен: '+e.message)}}
 async function generatePack(){
- if(packBusy)return;if(config.engine!=='kokoro'){packStatus('Выбери Kokoro в настройках');return}
- const run=++packRun;packScan++;packBusy=true;const entries=[...packEntries()];packReady=0;packTotal=entries.length;packStatus('Подготовка аудио…');let cursor=0,error=null;
- try{await navigator.storage?.persist?.();
- const work=async()=>{while(run===packRun&&!error){const i=cursor++;if(i>=entries.length)return;const [k,{t,v}]=entries[i];try{const old=await diskGet(k);if(!old){const b=await getClip(t,v,75);await diskPut(k,b)}packReady++;if(run===packRun)packStatus('Готово '+packReady+'/'+packTotal+' · потоки '+[...ttsPool].filter(s=>s.job).length+'/'+ttsThreads())}catch(e){error=e}}};
- await Promise.all(Array.from({length:Math.min(ttsThreads(),entries.length)},work));
- if(error)throw error;if(run===packRun)packStatus('Аудиопакет готов ✓ · '+packReady+'/'+packTotal);else packStatus('Остановлено · сохранено '+packReady+'/'+packTotal)
- }catch(e){packStatus('Остановлено: '+String(e.message||e))}finally{packBusy=false;renderPack();renderTtsPool()}
+ if(packBusy)return;const scope=packScope;
+ if(scope!=='ru'&&config.engine!=='kokoro'){packStatus('Для английского выбери Kokoro; либо выбери только русский');return}
+ if(scope!=='en'&&!acceptRussianModel())return;
+ const run=++packRun;packScan++;packBusy=true;const entries=[...packEntries(scope)],en=entries.filter(([,x])=>x.lang==='en'),ru=entries.filter(([,x])=>x.lang==='ru');packReady=0;packTotal=entries.length;const start=Date.now();packStatus('Подготовка аудио…');let cursor=0,error=null;
+ const update=(label)=>{if(run!==packRun)return;const elapsed=(Date.now()-start)/1000,eta=packReady?Math.ceil(elapsed*(packTotal-packReady)/packReady):null;packStatus(label+' · '+packReady+'/'+packTotal+' · '+(packTotal?Math.floor(100*packReady/packTotal):100)+'%'+(eta===null?'':' · осталось ~'+Math.floor(eta/60)+' мин '+eta%60+' с'))};
+ try{
+  await navigator.storage?.persist?.();
+  const work=async()=>{while(run===packRun&&!error){const i=cursor++;if(i>=en.length)return;const [k,{t,v}]=en[i];try{if(!await diskGet(k)){const blob=await getClip(t,v,75);await diskPut(k,blob)}packReady++;update('Kokoro')}catch(e){error=e}}};
+  await Promise.all(Array.from({length:Math.min(ttsThreads(),en.length)},work));
+  if(error)throw error;
+  // Release idle Kokoro workers before loading the large Russian model.
+  if(ru.length&&run===packRun){for(const slot of [...ttsPool])if(!slot.job){slot.worker.terminate();ttsPool.delete(slot)}poolWarm=false;}
+  for(const [k,{t,v,rate}] of ru){if(run!==packRun)break;update('Supertonic RU');if(!await diskGet(k))await getRussianClip(t,v,rate);packReady++;update('Supertonic RU')}
+  if(run===packRun)packStatus('Аудиопакет готов ✓ · '+packReady+'/'+packTotal+' · 100%');else packStatus('Остановлено · сохранено '+packReady+'/'+packTotal)
+ }catch(e){packStatus(run!==packRun?'Остановлено · сохранено '+packReady+'/'+packTotal:'Ошибка: '+String(e.message||e))}
+ finally{closeRuWorker();packBusy=false;renderPack();renderTtsPool()}
 }
-function cancelPack(){packRun++;packStatus('Остановка после текущей записи…')}
+function cancelPack(){packRun++;if(ruWorker)closeRuWorker(Error('Отменено'));packStatus('Остановка · готовые записи сохранены')}
 async function exportPack(){if(packBusy)return;packBusy=true;try{const c=await caches.open(CLIPS),items=[],parts=[];let total=0;const requests=await c.keys();for(const req of requests){const path=new URL(req.url).pathname,k=decodeURIComponent(path.split('/__tts_cache__/')[1]||'');if(!k)continue;const r=await c.match(req);if(!r)continue;const b=await r.blob();if(!b.size)continue;items.push({k,n:b.size});parts.push(b);total+=b.size;if(total>512*1024*1024)throw Error('Пакет больше 512 МБ')}if(!items.length)throw Error('Нет готового аудио');const header=new TextEncoder().encode(JSON.stringify({version:1,items})),prefix=new Uint8Array(12);prefix.set(new TextEncoder().encode(PACK_MAGIC));new DataView(prefix.buffer).setUint32(8,header.length,true);const file=new Blob([prefix,header,...parts],{type:'application/octet-stream'}),url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download='SpeakFlow-audio-'+new Date().toISOString().slice(0,10)+'.sfaudio';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);packStatus('Экспорт: '+items.length+' файлов · '+(file.size/1048576).toFixed(1)+' МБ')}catch(e){packStatus('Экспорт: '+e.message)}finally{packBusy=false}}
-async function importPack(file){if(!file||packBusy)return;packBusy=true;try{if(file.size>513*1048576||file.size<12)throw Error('Недопустимый размер пакета');const prefix=await file.slice(0,12).arrayBuffer();if(new TextDecoder().decode(prefix.slice(0,8))!==PACK_MAGIC)throw Error('Это не пакет SpeakFlow');const n=new DataView(prefix).getUint32(8,true);if(n>4*1048576||12+n>file.size)throw Error('Повреждён заголовок');const h=JSON.parse(await file.slice(12,12+n).text());if(h.version!==1||!Array.isArray(h.items)||h.items.length>20000)throw Error('Неподдерживаемый пакет');let offset=12+n;for(const x of h.items){let k;try{k=JSON.parse(x.k)}catch(e){throw Error('Неверный ключ аудио')}if(!Array.isArray(k)||k.length!==4||k[0]!=='kokoro-82m-q8-v1'||!['male','female'].includes(k[1])||![0.75,0.9,1].includes(k[2])||typeof k[3]!=='string'||k[3].length>2000||!Number.isSafeInteger(x.n)||x.n<44||x.n>10*1048576||offset+x.n>file.size)throw Error('Повреждён аудиофайл');offset+=x.n}if(offset!==file.size)throw Error('Размер пакета не совпадает');offset=12+n;packReady=0;packTotal=h.items.length;for(const x of h.items){const b=file.slice(offset,offset+x.n,'audio/wav');const sig=new Uint8Array(await b.slice(0,12).arrayBuffer());if(new TextDecoder().decode(sig.slice(0,4))!=='RIFF'||new TextDecoder().decode(sig.slice(8,12))!=='WAVE')throw Error('Неверный WAV');await diskPut(x.k,b);offset+=x.n;packReady++;packStatus('Импорт '+packReady+'/'+packTotal)}packStatus('Импорт завершён ✓ · '+packReady+' аудиофайлов')}catch(e){packStatus('Импорт: '+e.message+' · уже сохранённые записи остаются в кеше')}finally{packBusy=false}}
+async function importPack(file){if(!file||packBusy)return;packBusy=true;try{if(file.size>513*1048576||file.size<12)throw Error('Недопустимый размер пакета');const prefix=await file.slice(0,12).arrayBuffer();if(new TextDecoder().decode(prefix.slice(0,8))!==PACK_MAGIC)throw Error('Это не пакет SpeakFlow');const n=new DataView(prefix).getUint32(8,true);if(n>4*1048576||12+n>file.size)throw Error('Повреждён заголовок');const h=JSON.parse(await file.slice(12,12+n).text());if(h.version!==1||!Array.isArray(h.items)||h.items.length>20000)throw Error('Неподдерживаемый пакет');let offset=12+n;for(const x of h.items){let k;try{k=JSON.parse(x.k)}catch(e){throw Error('Неверный ключ аудио')}if(!Array.isArray(k)||k.length!==4||!['kokoro-82m-q8-v1',RU_MODEL].includes(k[0])||!['male','female'].includes(k[1])||![0.75,0.9,1].includes(k[2])||typeof k[3]!=='string'||k[3].length>2000||!Number.isSafeInteger(x.n)||x.n<44||x.n>10*1048576||offset+x.n>file.size)throw Error('Повреждён аудиофайл');offset+=x.n}if(offset!==file.size)throw Error('Размер пакета не совпадает');offset=12+n;packReady=0;packTotal=h.items.length;for(const x of h.items){const b=file.slice(offset,offset+x.n,'audio/wav');const sig=new Uint8Array(await b.slice(0,12).arrayBuffer());if(new TextDecoder().decode(sig.slice(0,4))!=='RIFF'||new TextDecoder().decode(sig.slice(8,12))!=='WAVE')throw Error('Неверный WAV');await diskPut(x.k,b);offset+=x.n;packReady++;packStatus('Импорт '+packReady+'/'+packTotal)}packStatus('Импорт завершён ✓ · '+packReady+' аудиофайлов')}catch(e){packStatus('Импорт: '+e.message+' · уже сохранённые записи остаются в кеше')}finally{packBusy=false}}
