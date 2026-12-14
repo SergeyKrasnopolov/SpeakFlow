@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8'),off=read('offline.js'),imp=read('improvements.js'),audio=read('audio.js'),sw=read('sw.js'),html=read('index.html');
+const ext=(s,a,z)=>{const i=s.indexOf(a),j=s.indexOf(z,i);if(i<0||j<=i)throw Error("section "+a);return s.slice(i,j)};
+const core=ext(off,"const RU_MODEL=","let ruWorker=")+ext(off,"function ruClipKey(","function closeRuWorker(")+ext(off,"let packScope=","function renderPack(")+ext(imp,"function clipKey(","function clipURL(");
+const storage=new Map(),localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))};
+new Function('assert','localStorage',"const config={rate:.9};const D={cards:[{id:1},{id:1}]};const Lx=()=>true;const cardVoice=()=>'male';const answerVariants=()=>[['a']];const answerText=()=>'I read books.';const promptText=()=>'Make a statement.';const ruPrompt=()=>'Я читаю книги.';const FEEDBACK=['Correct.','Try again.'];const packBusy=false;const scanPack=()=>{};"+core+"const all=packEntries('all'),en=packEntries('en'),ru=packEntries('ru');\nassert(all.size===en.size+ru.size,'all includes both languages');\nassert(en.size===4,'English answer, prompt, and feedback');\nassert(ru.size===1,'Russian prompt deduplicated');\nassert([...en].every(([k,x])=>x.lang==='en'&&JSON.parse(k)[0]==='kokoro-82m-q8-v1'),'English keys unchanged');\nassert([...ru].every(([k,x])=>x.lang==='ru'&&k===ruClipKey(x.t,x.v,x.rate)),'Russian cache key matches playback');\nassert(![...ru.keys()].some(k=>en.has(k)),'Russian keys distinct');\nsetPackScope('ru');assert(packEntries().size===ru.size,'scope persists and defaults correctly');assert(localStorage.getItem('sf-audio-pack-scope')==='ru','scope saved');")(assert,localStorage);
+assert(audio.includes('diskGet(ruClipKey(t,voice))'),'Russian playback loads exact cached key');
+assert(off.includes("!['kokoro-82m-q8-v1',RU_MODEL].includes(k[0])"),'old and new pack keys accepted');
+assert(sw.includes('./ru-tts-worker.js?v=3.0.3')&&sw.includes('./vendor/supertonic-helper.js'),'worker is included in app cache');
+assert(html.includes('offline.js?v=3.0.3'));
+console.log('PASS: Russian/English audio selection, deduplication, separate keys, cached playback and backwards-compatible packs');

@@ -162,7 +162,7 @@ function russianPackAllowed(){try{return localStorage.getItem('sf-ru-terms-feb60
 function acceptRussianModel(){if(russianPackAllowed())return true;const accepted=confirm('Русский Supertonic 3: около 400 МБ, локальная генерация. Модель предоставляется по Open RAIL-M с ограничениями использования. Ознакомься с лицензией по ссылке в настройках. Продолжить загрузку?');if(accepted)try{localStorage.setItem('sf-ru-terms-feb60dc','1')}catch(_){}return accepted}
 
 const PACK_MAGIC='SFAUDIO1';let packRun=0,packBusy=false,packMessage='Проверяю кеш…',packReady=0,packTotal=0,packBytes=0,packScan=0;
-let packScope='all';try{const p=localStorage.getItem('sf-audio-pack-scope');if(['all','en','ru'].includes(p))packScope=p}catch(_){}
+let packScope='en';try{const p=localStorage.getItem('sf-audio-pack-scope');if(['all','en','ru'].includes(p))packScope=p}catch(_){}
 function setPackScope(v){if(packBusy||!['all','en','ru'].includes(v))return;packScope=v;try{localStorage.setItem('sf-audio-pack-scope',v)}catch(_){}scanPack()}
 function packEntries(scope=packScope){
  const result=new Map(),cards=D.cards.filter(c=>Lx(c)),rate=config.rate;
