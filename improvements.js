@@ -70,7 +70,8 @@ function promptText(c){
  const context=c.k==='it'?'Imagine a small device. ':L.b==='read'?'Imagine a quiet moment with a book. ':L.b==='cook'?'Imagine a busy day in the kitchen. ':'';
  const time=['yesterday','every day','tomorrow'][c.t];
  const request=['Make a statement','Make a negative sentence','Ask a question'][c.y];
- return context+request+' about '+time+'. Use '+subject+' as the subject and “'+phrase+'” as the verb phrase.';
+ const timeHint=['Use the past: yesterday.','Talk about a daily routine: every day.','Talk about the future: tomorrow.'][c.t];
+ return context+request+'. '+timeHint+' Use “'+subject+'” and “'+phrase+'”.';
 }
 function answerText(c,sx=sl(c)){let s=sx.map(x=>x.w).join(' ');if(c.t===0&&c.y===0&&Lx(c).b==='read'&&!/\byesterday$/i.test(s))s+=' yesterday';return cap(s)+(c.dlg?'.':c.y===2?'?':'.')}
 function hash(s){let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return h>>>0}
