@@ -1,5 +1,13 @@
 # SpeakFlow
 
+## License
+
+**Proprietary software — all rights reserved.** Official releases may be used for personal noncommercial learning and evaluation under the [SpeakFlow Proprietary Personal Use License](LICENSE). Public source availability is not an open-source license. Independent copying, modification, building, redistribution and commercial exploitation are not authorized, subject to mandatory law, GitHub platform permissions and third-party rights.
+
+Third-party components retain their own licenses; see [Third-party notices](THIRD_PARTY_NOTICES.md).
+
+**Лицензия:** официальную версию можно использовать для личного некоммерческого обучения и тестирования. Самостоятельное копирование, изменение, сборка, распространение и коммерческое использование защищённого кода не разрешены, с учётом обязательных исключений закона, правил GitHub и лицензий сторонних компонентов.
+
 Урок Simple Tenses (100 карточек, сессии по 50), слова пользователя, диалог, экзамен, карта ошибок и локальный прогресс. PWA без сборки.
 
 ## Запуск
