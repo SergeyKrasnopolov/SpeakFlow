@@ -35,3 +35,6 @@ Audio packs can generate English answers and prompts (Kokoro), Russian prompts (
 
 ## v3.0.4 — SpeakSkill
 New display name, with existing progress and audio packs retained.
+
+## v3.0.7 — All English audio
+Audio settings → Audio packs → Озвучить все карточки · Kokoro (EN) selects Kokoro and prepares missing English prompts, answer variants and feedback for the current card collection and selected voice/speed. Ready files are reused; export/import transfers the cache between devices. Russian prompts remain a separate Supertonic 3 scope. The model and generated audio are stored on the device, not automatically bundled with the web release.
