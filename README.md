@@ -1,8 +1,10 @@
-# SpeakFlow
+# SpeakSkill (formerly SpeakFlow)
+
+The repository, site URL, PWA ID, local storage keys, account sync and audio pack formats remain unchanged for compatibility.
 
 ## License
 
-**Proprietary software — all rights reserved.** Official releases may be used for personal noncommercial learning and evaluation under the [SpeakFlow Proprietary Personal Use License](LICENSE). Public source availability is not an open-source license. Independent copying, modification, building, redistribution and commercial exploitation are not authorized, subject to mandatory law, GitHub platform permissions and third-party rights.
+**Proprietary software — all rights reserved.** Official releases may be used for personal noncommercial learning and evaluation under the [SpeakSkill Proprietary Personal Use License](LICENSE). Public source availability is not an open-source license. Independent copying, modification, building, redistribution and commercial exploitation are not authorized, subject to mandatory law, GitHub platform permissions and third-party rights.
 
 Third-party components retain their own licenses; see [Third-party notices](THIRD_PARTY_NOTICES.md).
 
@@ -30,3 +32,6 @@ Russian translation prompts or English sentence-building instructions, saved per
 
 ## v3.0.3 — Russian audio packs
 Audio packs can generate English answers and prompts (Kokoro), Russian prompts (Supertonic 3), or both. The Russian model is optional and approximately 400 MB; generate on a PC, then export/import the .sfaudio pack on a phone. Playback prefers cached Russian prompts; without a cached recording, the system Russian voice remains available. No microphone audio or prompt text is sent to the model host. Model files are fetched directly from the pinned upstream revision. The model is subject to Open RAIL-M; see its license before enabling generation. English-only packs remain compatible.
+
+## v3.0.4 — SpeakSkill
+New display name, with existing progress and audio packs retained.

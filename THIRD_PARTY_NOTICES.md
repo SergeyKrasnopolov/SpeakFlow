@@ -1,6 +1,6 @@
 # Third-party notices and licensing scope
 
-The root [LICENSE](LICENSE) applies only to original SpeakFlow material in which its copyright holder has rights. It does not replace third-party licenses. This preliminary inventory is not a complete legal or dependency audit.
+The root [LICENSE](LICENSE) applies only to original SpeakSkill material in which its copyright holder has rights. It does not replace third-party licenses. This preliminary inventory is not a complete legal or dependency audit.
 
 ## External software, services and models
 
