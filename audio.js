@@ -13,7 +13,7 @@ function setVoicePref(k,v){
 }
 function commandEnabled(){return voicePrefs.mode!=='pause'}
 function pauseEnabled(){return voicePrefs.mode!=='command'}
-function speechHint(){return (voicePrefs.mode==='command'?'Скажи ответ, затем “'+voicePrefs.word+'”.':voicePrefs.mode==='pause'?'Проверка после паузы '+voicePrefs.pause+' с.':'Скажи “'+voicePrefs.word+'” или сделай паузу '+voicePrefs.pause+' с.')+' Repeat — повторить, Start over — заново, Pause — пауза.'}
+function speechHint(){return (voicePrefs.mode==='command'?'Скажи ответ, затем “'+voicePrefs.word+'”.':voicePrefs.mode==='pause'?'Проверка после паузы '+voicePrefs.pause+' с.':'Скажи “'+voicePrefs.word+'” или сделай паузу '+voicePrefs.pause+' с.')+' Repeat — повторить, One more time / Start over — заново, Pause — пауза.'}
 function refreshVoicePrefs(){const m=$('#voiceMode'),w=$('#voiceWord'),p=$('#voicePause'),s=$('#voicePauseLabel');if(m)m.value=voicePrefs.mode;if(w){w.value=voicePrefs.word;w.disabled=!commandEnabled()}if(p){p.value=String(voicePrefs.pause);p.disabled=!pauseEnabled()}if(s)s.textContent=voicePrefs.pause+' с'}
 let micTurn=false,pauseTimer=null,micSpeaking=false,meterAt=0;
 function clearVoicePause(){clearTimeout(pauseTimer);pauseTimer=null}
@@ -117,7 +117,7 @@ function hfRepeat(){if(!S?.hf)return;stopRec();hfRun()}
 function hfRetry(){if(!S?.hf||S.mode==='ok')return;cancelAudio();stopRec();S.promptPending=false;$('#in').value='';$('#fb').innerHTML='';hfListen(++S.tok)}
 const commandPhrases=[
  ['check',['check my answer','check my answers','check one more time','check answer','check the answer','check it']],
- ['repeat',['repeat the question','repeat question','repeat','repead','repiad','say it again','could you repeat','can you repeat']],['retry',['try again','start over','restart','restart recording','start again','clear answer']],
+ ['repeat',['repeat the question','repeat question','repeat','repead','repiad','say it again','could you repeat','can you repeat']],['retry',['try again','start over','restart','restart recording','start again','clear answer','one more','one more time','once more','record again','redo']],
  ['show',['show the answer','show answer']],['next',['next question','next']],['pause',['pause lesson','pause']],['explain',['explain the mistake','explain']]
 ];
 const legacyCommandList=commandPhrases.flatMap(([cmd,phrases])=>phrases.map(p=>({cmd,words:p.split(' ')}))).sort((a,b)=>b.words.length-a.words.length);

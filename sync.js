@@ -13,7 +13,7 @@ function sfSnapshot(){const s=JSON.parse(JSON.stringify(D));s.cards.forEach(c=>d
 // Three-way merge by semantic card/word identity, not array index.
 function sfShared(s){const x=JSON.parse(JSON.stringify(s));delete x.audio;delete x.table;return x}
 function sfSame(a,b){return sfCanonical(a)===sfCanonical(b)}
-function sfLexKey(l){return JSON.stringify([String(l.b).toLowerCase(),String(l.x).trim()])}
+function sfLexKey(l){const k=[String(l.b).toLowerCase(),String(l.x).trim()];if(l.unit>1)k.push(l.unit,l.kind||'',l.wh||'');return JSON.stringify(k)}
 function sfCardKey(c,s){return JSON.stringify([c.k,sfLexKey(s.lex[c.lx]),c.t,c.y])}
 function sfMaps(s){
  const lex=new Map(),cards=new Map(),alt=new Map();
@@ -35,7 +35,7 @@ function sfMerge(local,remote,base){
  // Existing installations may have independently randomized 100-card decks.
  // Adopt the remote deck but retain locally practiced cards and personal words.
  const lm=new Map(l.cards),rm=new Map(r.cards);
- if(!base){for(const [k,c] of lm){if(!rm.has(k)&&c.s!=='l'&&!(c.e>0)){const lk=JSON.parse(k)[1];if(!l.lex.get(lk)?.own)lm.delete(k)}}}
+ if(!base){for(const [k,c] of lm){if(!rm.has(k)&&c.s!=='l'&&!(c.e>0)){const lk=JSON.parse(k)[1];if(!l.lex.get(lk)?.own&&!(l.lex.get(lk)?.unit>1))lm.delete(k)}}}
  const lex=new Map();
  for(const k of keys(l.lex,r.lex,b.lex)){
  const x=l.lex.get(k),y=r.lex.get(k),z=b.lex.get(k);
@@ -60,7 +60,6 @@ function sfMerge(local,remote,base){
  out.cards=[];out.alt={};
  for(const [k,c] of cards){const lk=JSON.parse(k)[1],lx=indices.get(lk);if(lx===undefined)continue;out.cards.push({...c,lx});const variants=[...new Set([...(l.alt.get(k)||[]),...(r.alt.get(k)||[])])];if(variants.length)out.alt[[c.k,lx,c.t,c.y].join('|')]=variants}
  out.names={he:[...new Set([...local.names.he,...remote.names.he])],she:[...new Set([...local.names.she,...remote.names.she])]};
- if(!base){let n=out.cards.filter(c=>!out.lex[c.lx].own&&c.k!=='it').length;if(n>100){for(let i=out.cards.length-1;i>=0&&n>100;i--){const c=out.cards[i],k=sfCardKey(c,out);if(!out.lex[c.lx].own&&c.k!=='it'&&c.s==='r'&&!c.e&&!lm.has(k)){out.cards.splice(i,1);delete out.alt[[c.k,c.lx,c.t,c.y].join('|')];n--}}}}
  return {state:sfShared(out),conflicts}
 }
 function sfBase(meta){try{const b=JSON.parse(meta.base);return sfValid(b)?sfShared(b):null}catch(e){return null}}
@@ -78,7 +77,7 @@ function sfRender(){
  const conflict=$('#sfConflict');if(conflict)conflict.hidden=!sfConflict;
 }
 function sfStatus(t){sfMessage=t;sfRender()}
-function sfApply(s){if(!sfValid(s))throw Error('Неподдерживаемый формат облачных данных');if(!sfSafe())throw Error('Заверши текущий урок');D=JSON.parse(JSON.stringify(s));ensureItCards(D);Object.assign(config,{engine:'system',voice:'mix',rate:0.9},D.audio||{});clearPreloads();sfWrite('pf4',D);if(sfRoute==='home')home();else if(sfRoute==='lesson')lesson();else if(sfRoute==='words')words();else if(sfRoute==='stats_')stats_();else if(sfRoute==='exam')exam();else if(sfRoute==='account')accountSettings();else if(sfRoute==='audio')audioSettings()}
+function sfApply(s){if(!sfValid(s))throw Error('Неподдерживаемый формат облачных данных');if(!sfSafe())throw Error('Заверши текущий урок');D=JSON.parse(JSON.stringify(s));ensureItCards(D);ensureCourse(D);Object.assign(config,{engine:'system',voice:'mix',rate:0.9},D.audio||{});clearPreloads();sfWrite('pf4',D);if(sfRoute==='home')home();else if(sfRoute==='lesson')lesson();else if(sfRoute==='words')words();else if(sfRoute==='stats_')stats_();else if(sfRoute==='exam')exam();else if(sfRoute==='account')accountSettings();else if(sfRoute==='audio')audioSettings()}
 function sfStoreProfile(){const id=sfOwner();sfWrite('sf-profile-'+(id||'guest'),sfSnapshot())}
 function sfSwitch(id){const old=sfOwner();if(old===id)return;if(!sfSafe())throw Error('Заверши урок перед сменой аккаунта');const current=sfSnapshot(),cached=sfRead('sf-profile-'+(id||'guest'));sfStoreProfile();const next=cached||(old===null&&id?current:init());sfWrite('sf-owner',id);sfApply({...next,...sfLocalPrefs()})}
 function sfRecord(id,row,snapshot){sfWrite('sf-meta-'+id,{revision:row.revision,base:sfCanonical(sfShared(snapshot)),last:row.updated_at||new Date().toISOString()})}

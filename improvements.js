@@ -47,13 +47,13 @@ function trimPool(){const max=poolLimit();for(const slot of [...ttsPool].reverse
 const FEEDBACK=['Correct.','Not quite.','Try again, or say next.','The answer is.','Try again.','Say your answer first.'];
 const CHARACTER_NAMES={he:['Tom','James Wilson','Daniel','Michael Brown','Oliver','David Miller'],she:['Sara','Emma Wilson','Susan','Olivia Brown','Alice','Emily Miller']};
 function characterName(c){
- if(c.dlg||!CHARACTER_NAMES[c.k])return '';
+ if(c.dlg||Lx(c)?.kind==='whoSubject'||!CHARACTER_NAMES[c.k])return '';
  const list=[...new Set([...(D.names[c.k]||[]),...CHARACTER_NAMES[c.k]].map(x=>String(x).trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en'));
  return list.length?list[hash(key(c))%list.length]:'';
 }
 function answerVariants(c){
  if(c.dlg)return [build(c.t,0,'I',Lx(c)),build(c.t,1,'I',Lx(c))];
- const base=sl(c),name=characterName(c);if(!name)return [base];
+ const base=sl(c),name=characterName(c);if(!name||Lx(c).kind==='whoSubject')return [base];
  const names=[...new Set([name,name.split(/\s+/)[0]])];
  return [base,...names.map(n=>base.map(s=>s.t==='S'?{...s,w:n}:s))];
 }
@@ -69,6 +69,7 @@ function variantButtons(c,sx,force=false){
  return `<div class="answer-variants">${options.map(t=>`<button class="btn g" data-t="${esc(t)}" onclick="speak(this.dataset.t)" aria-label="Озвучить ${esc(t)}">🔊 ${esc(t)}</button>`).join('')}</div>`;
 }
 function promptText(c){
+ const ext=extendedPrompt(c,'en');if(ext)return ext;
  if(c.dlg)return sent(c);
  const L=Lx(c),phrase=[L.b,xs(L,c.k)].filter(Boolean).join(' '),subject=P[c.k].p;
  const context=c.k==='it'?'Imagine a small device. ':L.b==='read'?'Imagine a quiet moment with a book. ':L.b==='cook'?'Imagine a busy day in the kitchen. ':'';
@@ -77,7 +78,7 @@ function promptText(c){
  const timeHint=['Use the past: yesterday.','Talk about a daily routine: every day.','Talk about the future: tomorrow.'][c.t];
  return context+request+'. '+timeHint+' Use “'+subject+'” and “'+phrase+'”.';
 }
-function compactPrompt(c){if(c.dlg)return promptText(c);const L=Lx(c),phrase=[L.b,xs(L,c.k)].filter(Boolean).join(" ");return ["Statement","Negative","Question"][c.y]+". "+TN[c.t]+". "+cap(P[c.k].p)+", "+phrase+"."}
+function compactPrompt(c){const ext=extendedPrompt(c,'short');if(ext)return ext;if(c.dlg)return promptText(c);const L=Lx(c),phrase=[L.b,xs(L,c.k)].filter(Boolean).join(" ");return ["Statement","Negative","Question"][c.y]+". "+TN[c.t]+". "+cap(P[c.k].p)+", "+phrase+"."}
 function answerText(c,sx=sl(c)){let s=sx.map(x=>x.w).join(' ');if(c.t===0&&c.y===0&&Lx(c).b==='read'&&!/\byesterday$/i.test(s))s+=' yesterday';return cap(s)+(c.dlg?'.':c.y===2?'?':'.')}
 function hash(s){let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return h>>>0}
 function cardVoice(c){return config.voice==='mix'?(hash(key(c))%2?'male':'female'):config.voice}
