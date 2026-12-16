@@ -47,13 +47,13 @@ function trimPool(){const max=poolLimit();for(const slot of [...ttsPool].reverse
 const FEEDBACK=['Correct.','Not quite.','Try again, or say next.','The answer is.','Try again.','Say your answer first.'];
 const CHARACTER_NAMES={he:['Tom','James Wilson','Daniel','Michael Brown','Oliver','David Miller'],she:['Sara','Emma Wilson','Susan','Olivia Brown','Alice','Emily Miller']};
 function characterName(c){
- if(c.dlg||Lx(c)?.kind==='whoSubject'||!CHARACTER_NAMES[c.k])return '';
+ if(c.dlg||['whoSubject','possessiveSubject','nameQuestion'].includes(Lx(c)?.kind)||!CHARACTER_NAMES[c.k])return '';
  const list=[...new Set([...(D.names[c.k]||[]),...CHARACTER_NAMES[c.k]].map(x=>String(x).trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en'));
  return list.length?list[hash(key(c))%list.length]:'';
 }
 function answerVariants(c){
  if(c.dlg)return [build(c.t,0,'I',Lx(c)),build(c.t,1,'I',Lx(c))];
- const base=sl(c),name=characterName(c);if(!name||Lx(c).kind==='whoSubject')return [base];
+ const base=sl(c),name=characterName(c);if(!name||['whoSubject','possessiveSubject','nameQuestion'].includes(Lx(c).kind))return [base];
  const names=[...new Set([name,name.split(/\s+/)[0]])];
  return [base,...names.map(n=>base.map(s=>s.t==='S'?{...s,w:n}:s))];
 }
