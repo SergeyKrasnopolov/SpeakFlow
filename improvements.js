@@ -77,6 +77,7 @@ function promptText(c){
  const timeHint=['Use the past: yesterday.','Talk about a daily routine: every day.','Talk about the future: tomorrow.'][c.t];
  return context+request+'. '+timeHint+' Use “'+subject+'” and “'+phrase+'”.';
 }
+function compactPrompt(c){if(c.dlg)return promptText(c);const L=Lx(c),phrase=[L.b,xs(L,c.k)].filter(Boolean).join(" ");return ["Statement","Negative","Question"][c.y]+". "+TN[c.t]+". "+cap(P[c.k].p)+", "+phrase+"."}
 function answerText(c,sx=sl(c)){let s=sx.map(x=>x.w).join(' ');if(c.t===0&&c.y===0&&Lx(c).b==='read'&&!/\byesterday$/i.test(s))s+=' yesterday';return cap(s)+(c.dlg?'.':c.y===2?'?':'.')}
 function hash(s){let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return h>>>0}
 function cardVoice(c){return config.voice==='mix'?(hash(key(c))%2?'male':'female'):config.voice}
@@ -127,7 +128,7 @@ function clearPreloads(keep=new Set()){
  for(const j of [...jobs.values()])if(![...ttsPool].some(s=>s.job===j)&&j.priority<100&&!(typeof packBusy!=='undefined'&&packBusy&&j.priority===75)&&!keep.has(j.k)){j.cancelled=true;jobs.delete(j.k);j.reject(Error('Preload replaced'))}
  queue=queue.filter(j=>!j.cancelled);
 }
-function cardClips(c){const clips=answerVariants(c).map(s=>answerText(c,s));if(promptLanguage==="en")clips.push(promptText(c));return [...new Set(clips)]}
+function cardClips(c){const clips=answerVariants(c).map(s=>answerText(c,s));if(promptLanguage!=="ru")clips.push(taskPrompt(c));return [...new Set(clips)]}
 function prepareWindow(){
  prioritizeLessonAudio();
  if(config.engine!=='kokoro'||!S?.q.length){clearPreloads();return}
@@ -158,3 +159,4 @@ function saySequence(parts,cb,v){if(config.engine==='kokoro')for(const t of part
 // Boot from the saved route, or safely return from a stale session after reload.
 const initialPath=history.state?.sfPath||['home'];
 if(['session','finish','lesson-settings'].includes(initialPath.at(-1))&&initialPath.length>1){history.back();restoringRoute=true;home();restoringRoute=false}else restoreRoute(initialPath);
+
