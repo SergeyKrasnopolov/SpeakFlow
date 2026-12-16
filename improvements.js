@@ -12,11 +12,15 @@ function trackRoute(route){
 }
 function goBack(){if((history.state?.sfPath||[]).length>1)history.back();else home()}
 function restoreRoute(path){
+ const routeNow=path.at(-1);const panel=$('#lessonQuick');
+ if(S&&panel&&routeNow==='session'&&!panel.hidden){closeQuickSettings(true);return}
+ if(S&&panel&&routeNow==='lesson-settings'){openQuickSettings(true);return}
+ document.body.classList.remove('lesson-settings-open');
  restoringRoute=true;
  try{
   if(S?.hf||S?.paused)hfStop(1);clearPreloads();cancelAudio();stopRec();releaseWake();S=null;
   let route=path.at(-1)||'home';
-  if((route==='session'||route==='finish')&&path.length>1){history.back();return}
+  if((route==='session'||route==='finish'||route==='lesson-settings')&&path.length>1){history.back();return}
   ({home,lesson,words,exam,stats_,audio:audioSettings,account:accountSettings}[route]||home)();
  }finally{restoringRoute=false}
 }
@@ -153,4 +157,4 @@ function saySequence(parts,cb,v){if(config.engine==='kokoro')for(const t of part
 
 // Boot from the saved route, or safely return from a stale session after reload.
 const initialPath=history.state?.sfPath||['home'];
-if(['session','finish'].includes(initialPath.at(-1))&&initialPath.length>1){history.back();restoringRoute=true;home();restoringRoute=false}else restoreRoute(initialPath);
+if(['session','finish','lesson-settings'].includes(initialPath.at(-1))&&initialPath.length>1){history.back();restoringRoute=true;home();restoringRoute=false}else restoreRoute(initialPath);
