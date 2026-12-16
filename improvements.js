@@ -12,7 +12,7 @@ function trackRoute(route){
 }
 function goBack(){if((history.state?.sfPath||[]).length>1)history.back();else home()}
 function restoreRoute(path){
- const routeNow=path.at(-1);const panel=$('#lessonQuick');
+ const routeNow=path.at(-1);const notes=$('#lessonInfo');if(notes&&!notes.hidden&&['session','lesson'].includes(routeNow)){closeLessonInfo(true);return}const panel=$('#lessonQuick');
  if(S&&panel&&routeNow==='session'&&!panel.hidden){closeQuickSettings(true);return}
  if(S&&panel&&routeNow==='lesson-settings'){openQuickSettings(true);return}
  document.body.classList.remove('lesson-settings-open');
@@ -20,7 +20,7 @@ function restoreRoute(path){
  try{
   if(S?.hf||S?.paused)hfStop(1);clearPreloads();cancelAudio();stopRec();releaseWake();S=null;
   let route=path.at(-1)||'home';
-  if((route==='session'||route==='finish'||route==='lesson-settings')&&path.length>1){history.back();return}
+  if((route==='session'||route==='finish'||route==='lesson-settings'||route==='lesson-notes')&&path.length>1){history.back();return}
   ({home,lesson,words,exam,stats_,audio:audioSettings,account:accountSettings}[route]||home)();
  }finally{restoringRoute=false}
 }

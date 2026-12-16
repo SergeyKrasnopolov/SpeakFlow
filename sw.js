@@ -1,5 +1,5 @@
-const CACHE='speakflow-v3.0.10';
-const CORE=["./","./index.html","./style.css?v=3.0.10","./app.js?v=3.0.10","./audio.js?v=3.0.10","./updates.js?v=3.0.10","./sync.js?v=3.0.10","./offline.js?v=3.0.10","./improvements.js?v=3.0.10","./tts-worker.js","./ru-tts-worker.js?v=3.0.10","./vendor/supertonic-helper.js","./vendor/supertonic.LICENSE","./asr-worker.js?v=3.0.10","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
+const CACHE='speakflow-v3.0.11';
+const CORE=["./","./index.html","./style.css?v=3.0.11","./app.js?v=3.0.11","./audio.js?v=3.0.11","./updates.js?v=3.0.11","./sync.js?v=3.0.11","./offline.js?v=3.0.11","./improvements.js?v=3.0.11","./tts-worker.js","./ru-tts-worker.js?v=3.0.11","./vendor/supertonic-helper.js","./vendor/supertonic.LICENSE","./asr-worker.js?v=3.0.11","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE))));
 self.addEventListener('message',e=>{if(e.data?.type==='SF_ACTIVATE')e.waitUntil(self.skipWaiting())});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('speakflow-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
