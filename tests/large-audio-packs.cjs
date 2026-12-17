@@ -5,7 +5,7 @@ const M=1048576;
 const run=new Function('assert','M', 'return (async()=>{'+
  'const PACK_MAGIC="SFAUDIO1",RU_MODEL="supertonic-3-ru-feb60dc-v1",CLIPS="test";let packRun=1,packBusy=false,packScan=0,packReady=0,packTotal=0;'+
  'const cache=new Map(),restored=new Map(),memoryClips=new Map(),messages=[];const caches={open:async()=>({keys:async()=>[...cache.keys()].map(k=>({url:\'https://example.test/__tts_cache__/\'+encodeURIComponent(k)})),match:async req=>{const k=typeof req===\'string\'?req:decodeURIComponent(req.url.split(\'/__tts_cache__/\')[1]);return cache.has(k)?{blob:async()=>cache.get(k)}:undefined}})};'+
- 'const clipURL=k=>k,packStatus=s=>messages.push(s),renderPack=()=>{},diskPut=async(k,b)=>restored.set(k,b),window={};'+code+`
+ 'let lastImport;const showLibrary=()=>{},scanPack=async()=>{},clipURL=k=>k,packStatus=s=>messages.push(s),renderPack=()=>{},diskPut=async(k,b)=>{restored.set(k,b);cache.set(k,b)},window={};'+code+`
  const key=(i,lang='en')=>JSON.stringify([lang==='en'?'kokoro-82m-q8-v1':RU_MODEL,i%2?'male':'female',.9,'Clip '+i]);
  const large=Array.from({length:110},(_,i)=>({k:key(i),n:6*M,req:key(i)}));
  for(const item of large)cache.set(item.req,{size:item.n});
@@ -30,9 +30,10 @@ const run=new Function('assert','M', 'return (async()=>{'+
  const parts=partitionPackItems(small,400);assert(parts.length>1);
  const files=[];
  for(const p of parts){const blobs=[];await writePackItems(p.items,b=>blobs.push(b),1,'test');files.push(new Blob(blobs));assert.equal(files.at(-1).size,p.bytes)}
- await importPack(files);assert.equal(restored.size,small.length);assert.equal(memoryClips.size,0);assert(messages.at(-1).includes('Импорт завершён'));
+ cache.clear();await importPack(files);assert.equal(restored.size,small.length);assert.equal(memoryClips.size,0);assert(messages.at(-1).includes('Импорт завершён'));
  assert.deepEqual([...restored.keys()],small.map(x=>x.k));
  for(const blob of restored.values())assert.deepEqual(new Uint8Array(await blob.arrayBuffer()),wav);
+ await importPack(files);assert(lastImport.includes('Новых записей нет'));cache.clear();
  // Validate every manifest before writing, and reject damage.
  restored.clear();await importPack([files[0],new Blob(['not a pack'])]);assert.equal(restored.size,0);assert(messages.at(-1).startsWith('Импорт:'));
  // Legacy single-file argument remains valid.

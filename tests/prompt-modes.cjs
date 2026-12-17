@@ -25,14 +25,22 @@ const run=new Function('localStorage','window','document','clearPreloads','asser
  assert.match(taskPrompt(c),/Statement/);setPromptLanguage('ru');assert.match(taskPrompt(c),/[а-я]/i);setPromptLanguage('en');assert.match(taskPrompt(q),/Ask a question/);assert.match(taskPrompt(q),/every day/);assert.match(taskPrompt(q),/“she”/);assert(!taskPrompt(q).includes('Does she read'));
  assert.match(taskPrompt(it),/“it”/);assert.equal(localStorage.getItem('sf-prompt-language'),'en');
  const n=D.cards.length;ensureCourse(D);assert.equal(D.cards.length,n);
- assert(lessonCards(1).length>400);assert(lessonCards(2).length>200);assert(lessonCards(3).length>100);
+ for(const unit of [1,2,3]){
+ const deck=lessonCards(unit);assert.equal(deck.length,100);assert.equal(new Set(deck.map(key)).size,100);
+ const ids=deck.map(key).sort();deck[45].s='l';deck[47].e++;assert.deepEqual(lessonCards(unit).map(key).sort(),ids);
+ assert.deepEqual(new Set(deck.map(c=>c.lx)),new Set(D.cards.filter(c=>unitOf(c)===unit).map(c=>c.lx)));
+ }
+ for(const c of D.cards){assert.doesNotMatch(ruPrompt(c),/undefined|·/);assert(ruPrompt(c).endsWith(c.y===2?'?':'.'))}
+ assert.equal(ruPrompt({t:2,y:1,k:'you',lx:5}),'Ты не приготовишь ужин.');
+ assert.equal(ruPrompt({t:0,y:2,k:'she',lx:3}),'Она прочитала книги?');
+ assert.equal(ruPrompt({t:1,y:0,k:'he',lx:0}),'Он работает здесь.');
  for(const c of D.cards)assert.equal(pick(c,sent(c)).d.bad.length,0);
  const whoCard=D.cards.find(c=>Lx(c).kind==='whoSubject'&&c.t===1);assert.equal(sent(whoCard),'Who helps you?');
  const name=D.cards.find(c=>Lx(c).kind==='nameQuestion');assert.equal(sent(name),'What is her name?');
  const would=D.cards.find(c=>Lx(c).kind==='wouldLike'&&c.k==='I'&&c.y===0);assert.equal(sent(would),'I would like to travel.');
  return true;
  `);
-assert(run(localStorage,{}, {querySelectorAll:()=>[]},()=>{},assert));
+assert(run(localStorage,{}, {querySelector:()=>null,querySelectorAll:()=>[]},()=>{},assert));
 assert(!app.includes('id="bufferStatus"'));assert(app.includes('restartSpeech'));
 console.log('PASS: prompt language, nine supplementary it cards, optional matching time markers, grammatical errors, and retry UI');
 

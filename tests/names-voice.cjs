@@ -26,17 +26,17 @@ const run=new Function('assert', 'document','localStorage','window','confirm','s
  assert.equal(bestRecognizedAnswer('She read books',['She read books check'],true),'She read books');
  assert.deepEqual(recognitionHypotheses([[{transcript:'reads books'},{transcript:'read books'}]],'She'),['She reads books','She read books']);
  assert.equal(norm('I would not like to travel.'),norm("I wouldn't like to travel."));
- $('#in').value='She read books';hfJudge(1);assert.equal(c.e,1);assert.equal(c.st,'bad');assert.equal(S.mode,'wrong');assert.deepEqual(spoken,['Incorrect.']);assert.equal(advanced,0);assert.equal(listens,1);
- assert.match($('#fb').innerHTML,/Распознано: She read books/);
- const auto=[...timers.values()][0];auto();assert.equal(advanced,1);assert.equal(repeats,0);
- S.mode='ask';S.tok=2;$('#in').value='She read books';hfJudge(2);assert.equal(c.e,1);assert.equal(timers.size,1);
- hfCommand('repeat',2);assert.equal(S.mode,'ask');assert.equal(repeats,1);assert.equal(timers.size,0);
- $('#in').value='She read books';hfJudge(3);assert.equal(S.mode,'wrong');hfCommand('retry',3);assert.equal(S.mode,'ask');assert.equal($('#in').value,'');assert.equal(timers.size,0);
- $('#in').value='She reads books';hfJudge(4);assert.equal(S.mode,'ok');assert.equal(advanced,2);assert.equal(c.st,'bad');
+ $('#in').value='She read books';hfJudge(1);assert.equal(c.e,1);assert.equal(c.st,'bad');assert.equal(S.mode,'wrong');assert.deepEqual(spoken,['Incorrect.','Try again.']);assert.equal(advanced,0);assert.equal(listens,1);
+ assert.match($('#fb').innerHTML,/Твой ответ · She read books/);assert.equal(timers.size,0);
+ for(let i=0;i<3;i++){$('#in').value='She read books';hfJudge(1);assert.equal(c.e,1);assert.equal(timers.size,0);assert.deepEqual(spoken.slice(-3),['Not quite.','She reads books.','Say next to continue, or try again.'])}
+ hfCommand('repeat',1);assert.equal(S.mode,'ask');assert.equal(repeats,1);
+ $('#in').value='She read books';hfJudge(2);assert.equal(S.mode,'wrong');hfCommand('retry',2);assert.equal(S.mode,'ask');assert.equal($('#in').value,'');assert.equal(timers.size,0);
+ $('#in').value='She reads books';hfJudge(3);assert.equal(S.mode,'ok');assert.equal(advanced,0);assert.equal(c.st,'bad');assert.equal(timers.size,1);[...timers.values()][0]();assert.equal(advanced,1);
+ S.mode='wrong';hfCommand('next',3);assert.equal(advanced,2);
  assert.equal(splitCommand('repeat please').cmd,'repeat');assert.equal(splitCommand('one more time').cmd,'retry');assert.equal(splitCommand('pause').cmd,'pause');
 `);
 const nodes=new Map(),document={querySelector:id=>{if(!nodes.has(id))nodes.set(id,{value:'',dataset:{},innerHTML:'',textContent:'',hidden:false,focus(){}});return nodes.get(id)}};
 const storage=new Map(),localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))};
 const timers=new Map();let seq=0;
-run(assert,document,localStorage,{},()=>true,(fn)=>{timers.set(++seq,fn);return seq},id=>timers.delete(id),timers);
+run(assert,document,localStorage,{},()=>true,(fn,ms)=>{assert.equal(ms,500);timers.set(++seq,fn);return seq},id=>timers.delete(id),timers);
 console.log('PASS: edit/move/delete names, sync deletion and conflict, built-in name precedence, recognition alternatives, wrong feedback, auto-next, explicit repeat and retry');

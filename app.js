@@ -64,11 +64,26 @@ for(let t=0;t<3;t++){if(!D.cards.some(c=>c.k==="I"&&c.y===2&&c.t===t&&!D.lex[c.l
 function ensureItCards(d){let lx=d.lex.findIndex(l=>l.b==="work"&&l.x==="properly"&&!l.own);if(lx<0){lx=d.lex.length;d.lex.push({b:"work",p:"worked",s:"works",x:"properly",own:0})}for(let t=0;t<3;t++)for(let y=0;y<3;y++)if(!d.cards.some(c=>c.k==="it"&&c.lx===lx&&c.t===t&&c.y===y))d.cards.push({k:"it",lx,t,y,s:"r",e:0});}
 ensureItCards(D);ensureCourse(D);
 let promptLanguage="short";try{const p=localStorage.getItem("sf-prompt-language");if(["ru","en","short"].includes(p))promptLanguage=p}catch(e){}
-function setPromptLanguage(v){if(!["ru","en","short"].includes(v))return;promptLanguage=v;try{localStorage.setItem("sf-prompt-language",v)}catch(e){}clearPreloads();const cards=lessonCards();document.querySelectorAll("[data-task-preview]").forEach(el=>{const c=cards[Number(el.dataset.taskPreview)];if(c)el.textContent=taskPrompt(c)});if(S?.q?.length&&$("#taskText")){$("#taskText").textContent=taskPrompt(cur());$("#taskText").lang=promptLanguage==="ru"?"ru":"en";$("#taskLabel").textContent=taskLabel(cur());if(S.hf||S.paused)S.promptPending=true;if($("#speechHint"))$("#speechHint").textContent=speechHint()}}
+function setPromptLanguage(v){if(!["ru","en","short"].includes(v))return;promptLanguage=v;try{localStorage.setItem("sf-prompt-language",v)}catch(e){}clearPreloads();if($("#packStatus"))scanPack();const cards=lessonCards();document.querySelectorAll("[data-task-preview]").forEach(el=>{const c=cards[Number(el.dataset.taskPreview)];if(c)el.textContent=taskPrompt(c)});if(S?.q?.length&&$("#taskText")){$("#taskText").textContent=taskPrompt(cur());$("#taskText").lang=promptLanguage==="ru"?"ru":"en";$("#taskLabel").textContent=taskLabel(cur());if(S.hf||S.paused)S.promptPending=true;if($("#speechHint"))$("#speechHint").textContent=speechHint();if($("#sessionPrompt"))$("#sessionPrompt").value=v;refreshTaskAudio()}}
 function promptLanguageSelect(){return `<label class="fld">Режим задания<select id="promptLanguage" onchange="setPromptLanguage(this.value)"><option value="ru" ${promptLanguage==="ru"?"selected":""}>Русский · перевод на английский</option><option value="en" ${promptLanguage==="en"?"selected":""}>English · построение предложения</option><option value="short" ${promptLanguage==="short"?"selected":""}>English · короткие задания</option></select></label>`}
 const save=()=>{try{localStorage.setItem("pf4",JSON.stringify(D));window.sfSyncChanged?.()}catch(e){}};
 const Lx=c=>D.lex[c.lx],sl=c=>build(c.t,c.y,c.k,Lx(c)),full=c=>sl(c).map(s=>s.w).join(" "),sent=c=>cap(full(c))+(c.y==2?"?":"."),key=c=>[c.k,c.lx,c.t,c.y].join("|");
-const lessonCards=(unit=activeUnit)=>D.cards.filter(c=>!Lx(c).own&&unitOf(c)===unit);
+function lessonCards(unit=activeUnit){
+ const groups=new Map(),deck=[],used=new Set();
+ const score=c=>c.s==='l'?0:c.e?1:2;
+ for(const c of D.cards){
+  const l=Lx(c);if(!l||l.own||unitOf(c)!==unit)continue;
+  const id=JSON.stringify([l.kind,l.wh,l.b,l.x,l.target]);
+  if(!groups.has(id))groups.set(id,[]);groups.get(id).push(c)
+ }
+ // Round-robin across expressions; a fixed priority keeps the same deck after practice.
+ const rows=[...groups].sort(([a],[b])=>a.localeCompare(b,'en')).map(([id,cards])=>cards.sort((a,b)=>score(a)-score(b)||hash(id+a.k+a.t+a.y)-hash(id+b.k+b.t+b.y)));
+ for(let i=0;deck.length<100&&rows.some(r=>r.length>i);i++)for(const row of rows){
+  if(deck.length===100)break;const c=row[i];if(c&&!used.has(key(c))){used.add(key(c));deck.push(c)}
+ }
+ return deck
+}
+function courseCards(){return [...Object.keys(UNITS).flatMap(id=>lessonCards(+id)),...D.cards.filter(c=>Lx(c)?.own)]}
 const stats=(unit=activeUnit)=>{const a=lessonCards(unit),f=s=>a.filter(c=>c.s==s).length;return{l:f("l"),a:f("a"),r:f("r"),n:a.length}};
 const nameKey=n=>String(n).trim().replace(/\s+/g,' ').toLocaleLowerCase('en');
 const who=k=>{const a=P[k].w.concat(D.names[k]||[]);return a[ri(a.length)]};
@@ -81,25 +96,20 @@ function view(h,d,tab,route=tab){trackRoute(route);stopRec();if(!d)cancelAudio()
 function home(){if(S?.hf||S?.paused)hfStop(1);cancelAudio();const x=stats(),pc=Math.round(x.l/x.n*100);
  view(`<header class="home-head"><h1>SpeakSkill</h1><button class="settings-icon" onclick="audioSettings()" aria-label="Настройки аудио" title="Настройки аудио"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--bg1)"/><circle cx="16" cy="12" r="2" fill="var(--bg1)"/><circle cx="10" cy="18" r="2" fill="var(--bg1)"/></svg></button><button class="settings-icon account-icon" onclick="accountSettings()" aria-label="Учётная запись" title="Учётная запись"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20v-1.5a7.5 7.5 0 0 1 15 0V20"/></svg><i id="accountDot" hidden></i></button></header>
  ${isInstalledApp()?'':'<button class="btn g install-browser" onclick="installApp()">Установить приложение</button>'}
- ${Object.entries(UNITS).map(([id,u])=>{const x=stats(Number(id)),pc=Math.round(x.l/Math.max(1,x.n)*100);return `<div class="card ls unit-card"><button class="unit-open" onclick="lesson(${id})"><span class="tag">Урок ${id}</span><h2>${u.title}</h2><p class="mk">${u.desc}</p><div class="bar"><i style="width:${pc}%;background:var(--ok)"></i></div><span class="mk">${x.l} / ${x.n} · ${pc}%</span></button>${unitLaunchButtons(Number(id))}</div>`}).join("")}`,0,"home")}
+ ${Object.entries(UNITS).map(([id,u])=>{const x=stats(Number(id)),pc=Math.round(x.l/Math.max(1,x.n)*100);return `<div class="card ls unit-card"><button class="unit-open" onclick="lesson(${id})"><span class="tag">Урок ${id}</span><h2>${u.title}</h2><p class="mk">${u.desc}</p><div class="bar"><i style="width:${pc}%;background:var(--ok)"></i></div><span class="mk">${x.l} / ${x.n} · ${pc}%</span></button>${unitLaunchButtons(Number(id),true)}</div>`}).join("")}`,0,"home")}
 
 function lessonInfoMarkup(session=false){
  const unit=session&&S?.q?.length?unitOf(cur()):activeUnit,cards=lessonCards(unit),words=[...new Map(cards.map(c=>[c.lx,Lx(c)])).values()];
- const tr=l=>l.ru||((RU_LEX[l.b+'|'+l.x]||[]).slice(0,2).join(' '))||(l.b==='work'&&l.x==='properly'?'работать исправно':'');
+ const tr=l=>l.ru||(l.b==='work'&&l.x==='properly'?'работать исправно':'');
  const rows=words.map(l=>`<div class="lesson-word"><div><b>${esc([l.b,l.x.replace(/\{p\}/g,'my')].filter(Boolean).join(' '))}</b><small>${esc([l.b,l.p,l.s].join(' · '))}</small>${tr(l)?`<small>${esc(tr(l))}</small>`:''}</div><button class="task-play" type="button" data-t="${esc([l.b,l.x.replace(/\{p\}/g,'my')].filter(Boolean).join(' '))}" onclick="playLessonWord(this.dataset.t)" aria-label="Озвучить слово">▶</button></div>`).join('');
- return `<section id="lessonInfo" class="lesson-notes" hidden role="dialog" aria-modal="true"><div class="notes-page"><div class="quick-header"><button class="back" onclick="closeLessonInfo()">‹</button><b>Урок ${unit} · ${UNITS[unit].title}</b></div><div class="notes-tabs"><button class="btn g" onclick="notesTab('rules')">Конспект</button><button class="btn g" onclick="notesTab('builder')">Конструктор</button><button class="btn g" onclick="notesTab('words')">Слова</button></div><div data-notes="rules">${unit!==1?unitNotes(unit):`<h3>Порядок слов</h3><p>В английском порядок слов сравнительно строгий: подлежащее, глагол, дополнение. В вопросе вспомогательный глагол обычно стоит перед подлежащим.</p><div class="notes-pattern">Кто → Действие → Что / кого → Где → Когда</div><p>Daniel reads books at home every day.</p><table class="notes-table"><tr><th>Время</th><th>+</th><th>−</th><th>?</th></tr><tr><th>Past</th><td>S + V2</td><td>S + didn't + V1</td><td>Did + S + V1?</td></tr><tr><th>Present</th><td>S + V1 / Vs</td><td>S + don't / doesn't + V1</td><td>Do / Does + S + V1?</td></tr><tr><th>Future</th><td>S + will + V1</td><td>S + won't + V1</td><td>Will + S + V1?</td></tr></table><p>V1 — начальная форма, V2 — прошедшая. В Present Simple с he, she, it и одним именем добавляем -s/-es. После do, does, did и will используем V1.</p><h3>Три времени</h3><p><b>Present Simple:</b> регулярные действия и факты. Masha reads every day. She doesn't read every day.</p><p><b>Past Simple:</b> завершённое действие в прошлом. I visited a friend. Правильные глаголы получают -ed; неправильные имеют особую форму: see → saw, go → went. Did возвращает глагол к V1.</p><p><b>Future Simple:</b> решения, обещания и прогнозы. We will travel. Will Daniel travel? После will — начальная форма.</p><h3>Типичные ошибки</h3><p>She work → She works.<br>Did he went? → Did he go?<br>He doesn't works → He doesn't work.</p><h3>Когда и где?</h3><p>Обстоятельство времени обычно ставится в конце или начале: Yesterday, Misha worked at home. Наречия частоты обычно стоят перед смысловым глаголом: Masha often reads books.</p><p>Эта схема относится к обычным смысловым глаголам; to be изучается отдельно.</p>`}</div><div data-notes="builder" hidden>${unit===1?`<h3>Конструктор предложения</h3><div class="notes-selects">${[['nt','Время',['Present','Past','Future']],['nk','Тип',['Statement','Negative','Question']],['ns','Кто',['I','You','He','She','It','We','They','Sasha','Masha','Misha','Dasha','Daniel']],['nv','Действие',['work','cook dinner','read books','visit friends','go']],['np','Где',['—','at home','in London']],['nw','Когда',['—','every day','yesterday','tomorrow','last week','next week']],['npos','Позиция времени',['End','Beginning']]].map(([id,label,opts])=>'<label class="fld">'+label+'<select id="'+id+'" onchange="paintNotesBuilder()">'+opts.map(v=>'<option>'+v+'</option>').join('')+'</select></label>').join('')}</div><div id="notesSentence" class="notes-sentence"></div><p id="notesWarning" class="mk"></p><button class="btn g" onclick="speak(document.querySelector('#notesSentence').textContent)">▶ Прослушать</button>`:unitBuilder(unit)}</div><div data-notes="words" hidden><h3>Слова урока</h3>${unitVocabulary(unit)}${rows}</div></div></section>`
+ return `<section id="lessonInfo" class="lesson-notes" hidden role="dialog" aria-modal="true"><div class="notes-page"><div class="quick-header"><button class="back" onclick="closeLessonInfo()">‹</button><b>Урок ${unit} · ${UNITS[unit].title}</b></div><div class="notes-tabs"><button class="btn g" onclick="notesTab('rules')">Конспект</button><button class="btn g" onclick="notesTab('builder')">Конструктор</button><button class="btn g" onclick="notesTab('words')">Слова</button></div><div data-notes="rules">${unit!==1?unitNotes(unit):`<h3>Порядок слов</h3><p>В английском порядок слов сравнительно строгий: подлежащее, глагол, дополнение. В вопросе вспомогательный глагол обычно стоит перед подлежащим.</p><div class="notes-pattern">Кто → Действие → Что / кого → Где → Когда</div><p>Daniel reads books at home every day.</p><table class="notes-table"><tr><th>Время</th><th>+</th><th>−</th><th>?</th></tr><tr><th>Past</th><td>S + V2</td><td>S + didn't + V1</td><td>Did + S + V1?</td></tr><tr><th>Present</th><td>S + V1 / Vs</td><td>S + don't / doesn't + V1</td><td>Do / Does + S + V1?</td></tr><tr><th>Future</th><td>S + will + V1</td><td>S + won't + V1</td><td>Will + S + V1?</td></tr></table><p>V1 — начальная форма, V2 — прошедшая. В Present Simple с he, she, it и одним именем добавляем -s/-es. После do, does, did и will используем V1.</p><h3>Три времени</h3><p><b>Present Simple:</b> регулярные действия и факты. Masha reads every day. She doesn't read every day.</p><p><b>Past Simple:</b> завершённое действие в прошлом. I visited a friend. Правильные глаголы получают -ed; неправильные имеют особую форму: see → saw, go → went. Did возвращает глагол к V1.</p><p><b>Future Simple:</b> решения, обещания и прогнозы. We will travel. Will Daniel travel? После will — начальная форма.</p><h3>Типичные ошибки</h3><p>She work → She works.<br>Did he went? → Did he go?<br>He doesn't works → He doesn't work.</p><h3>Когда и где?</h3><p>Обстоятельство времени обычно ставится в конце или начале: Yesterday, Misha worked at home. Наречия частоты обычно стоят перед смысловым глаголом: Masha often reads books.</p><p>Эта схема относится к обычным смысловым глаголам; to be изучается отдельно.</p>`}</div><div data-notes="builder" hidden>${practiceGrid(session?cur():lessonCards(unit)[0],'notesGrid',true)}</div><div data-notes="words" hidden><h3>Слова урока</h3>${unitVocabulary(unit)}${rows}</div></div></section>`
 }
 
 function miniTable(headers,rows){return '<table class="notes-table"><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
 function unitVocabulary(unit){const items=unit===1?[['I','я'],['you','ты, вы'],['he','он'],['she','она'],['it','оно, это'],['we','мы'],['they','они'],['door','дверь'],['window','окно'],['yesterday','вчера'],['every day','каждый день'],['tomorrow','завтра']]:unit===2?[...OBJECTS,...WH_WORDS,...UNIT2_EXTRA]:[...POSSESSIVES,...UNIT3_EXTRA];return '<div class="unit-vocab">'+items.map(([en,ru])=>'<div class="lesson-word"><div><b>'+esc(en)+'</b><small>'+esc(ru)+'</small></div><button class="task-play" data-t="'+esc(en)+'" onclick="playLessonWord(this.dataset.t)">▶</button></div>').join('')+'</div>'}
 function unitNotes(unit){if(unit===2)return '<h3>1 · Кого? Кому?</h3><p>Объектное местоимение ставится после глагола или предлога: I see her. He talks to us.</p>'+miniTable(['Кто?','Кого / кому?','Перевод'],['I','you','he','she','it','we','they'].map((s,i)=>[s,...OBJECTS[i]]))+'<h3>2 · Специальные вопросы</h3><div class="notes-pattern">Wh + do / does / did / will + S + V1?</div>'+miniTable(['Слово','Значение'],WH_WORDS)+'<p>Where does Masha live? — Где живёт Маша?<br>What did you read? — Что ты прочитал?</p><p>Если Who — подлежащее, do/does/did не нужны: Who helps you? Who helped you? Who will help you?</p><h3>3 · Предлоги</h3>'+miniTable(['Предлог','Пример'],[['in','I live in Moscow.'],['to','We go to school.'],['from','She comes from London.']])+'<h3>4 · Разговорные связки</h3><p>Well… · You know… · I mean… · Like… · Sort of… помогают выиграть время, но не обязательны в каждом предложении.</p>';return '<h3>1 · To be</h3><p>To be связывает подлежащее с состоянием, профессией или местом. Не добавляй do/does/did.</p>'+miniTable(['Время','Утверждение','Отрицание','Вопрос'],[['Past','was/were','was/were not','Was/Were + S?'],['Present','am/is/are','am/is/are not','Am/Is/Are + S?'],['Future','will be',"won’t be",'Will + S + be?']])+'<p>I am ready. Daniel was at work. Will Masha be here?</p><h3>2 · Действие в процессе</h3><div class="notes-pattern">S + be + V-ing</div><p>I am speaking. I was speaking. I will be speaking. Вопрос и отрицание строятся через be. Сравни: I work every day / I am working now.</p><h3>3 · Инфинитив</h3><p>После want и would like: to + V1. После like также возможна форма -ing.</p><p>I want to speak English. I would like to travel. I like to dance.</p><h3>4 · Чей?</h3>'+miniTable(['Кто','Чей','Перевод'],['I','you','he','she','it','we','they'].map((s,i)=>[s,...POSSESSIVES[i]]))+'<p>My name is Daniel. She is their friend. His name is Misha.</p>'}
-function unitBuilder(unit){return '<h3>Конструктор</h3><p class="mk">Выбери грамматическую конструкцию из урока, время и подлежащее.</p><div class="notes-selects"><label class="fld">Конструкция<select id="ubLex" onchange="paintUnitBuilder()">'+D.lex.map((l,i)=>({l,i})).filter(({l})=>l.unit===unit&&!l.own).map(({l,i})=>'<option value="'+i+'">'+esc((l.wh?l.wh+' · ':'')+l.b+' '+l.x)+'</option>').join('')+'</select></label><label class="fld">Время<select id="ubT" onchange="paintUnitBuilder()"><option value="1">Present</option><option value="0">Past</option><option value="2">Future</option></select></label><label class="fld">Тип<select id="ubY" onchange="paintUnitBuilder()"><option value="0">Statement</option><option value="1">Negative</option><option value="2">Question</option></select></label><label class="fld">Кто<select id="ubK" onchange="paintUnitBuilder()">'+['I','you','he','she','it','we','they','Sasha','Masha','Misha','Dasha','Daniel'].map(k=>'<option>'+k+'</option>').join('')+'</select></label></div><div id="ubSentence" class="notes-sentence"></div><button class="btn g" onclick="playLessonWord($(\'#ubSentence\').textContent)">▶ Прослушать</button>'}
-function paintUnitBuilder(){if(!$('#ubLex'))return;const L=D.lex[Number($('#ubLex').value)],name=$('#ubK').value,k=P[name]?name:['Masha','Dasha'].includes(name)?'she':'he',fixed=['wh','whoSubject','nameQuestion'].includes(L.kind),presentOnly=['wouldLike','nameQuestion','possessiveSubject'].includes(L.kind),nominal=['whoSubject','nameQuestion','possessiveSubject'].includes(L.kind);$('#ubY').disabled=fixed;$('#ubK').disabled=nominal;$('#ubT').disabled=presentOnly;if(fixed)$('#ubY').value='2';if(presentOnly)$('#ubT').value='1';const y=Number($('#ubY').value),t=Number($('#ubT').value),parts=build(t,y,k,L).map(p=>p.t==='S'&&!P[name]&&!nominal?{...p,w:name}:p);$('#ubSentence').textContent=cap(parts.map(p=>p.w).join(' '))+(y===2?'?':'.')}
-
-function notesTab(tab){document.querySelectorAll('[data-notes]').forEach(el=>el.hidden=el.dataset.notes!==tab);if(tab==='builder'){if($('#nt'))paintNotesBuilder();else paintUnitBuilder()}}
-function notesBuild(t,k,s,v,p,w,pos){const third=!['I','You','We','They'].includes(s),forms={'work':['works','worked'],'cook dinner':['cooks dinner','cooked dinner'],'read books':['reads books','read books'],'visit friends':['visits friends','visited friends'],'go':['goes','went']};const [vs,v2]=forms[v];s=['I','You','He','She','It','We','They'].includes(s)&&s!=='I'?s.toLowerCase():s;const aux=t==='Past'?'did':t==='Future'?'will':third?'does':'do';let parts=k==='Question'?[aux,s,v]:k==='Negative'?[s,aux==='will'?"won't":aux+"n't",v]:[s,...(t==='Future'?['will',v]:[t==='Past'?v2:third?vs:v])];if(p!=='—')parts.push(p);if(w!=='—'){if(pos==='Beginning')parts.unshift(w+',');else parts.push(w)}let result=parts.join(' ');return result[0].toUpperCase()+result.slice(1)+(k==='Question'?'?':'.')}
-function paintNotesBuilder(){const vals=['nt','nk','ns','nv','np','nw','npos'].map(id=>$('#'+id).value);$('#notesSentence').textContent=notesBuild(...vals);const [t,,,,,w]=vals;$('#notesWarning').textContent=(['yesterday','last week'].includes(w)&&t!=='Past'||['tomorrow','next week'].includes(w)&&t!=='Future')?'Для этого базового упражнения выбери подходящее время. В реальной речи возможны другие сочетания.':''}
-function toggleLessonInfo(){const p=$('#lessonInfo');if(!p||!p.hidden)return;if(S?.hf){S.resumeNotes=true;hfPause()}else{cancelAudio();stopRec()}trackRoute('lesson-notes');p.hidden=false;document.body.classList.add('lesson-settings-open');notesTab('rules')}
+function notesTab(tab){document.querySelectorAll('[data-notes]').forEach(el=>el.hidden=el.dataset.notes!==tab);if(tab==='builder')drawMatrix('notesGrid')}
+function toggleLessonInfo(){clearWrongAdvance();const p=$('#lessonInfo');if(!p||!p.hidden)return;if(S?.hf){S.resumeNotes=true;hfPause()}else{cancelAudio();stopRec()}trackRoute('lesson-notes');p.hidden=false;document.body.classList.add('lesson-settings-open');notesTab('rules')}
 function closeLessonInfo(fromHistory=false){const p=$('#lessonInfo');if(!p||p.hidden)return;if(!fromHistory&&history.state?.sfPath?.at(-1)==='lesson-notes'){history.back();return}cancelAudio();p.hidden=true;document.body.classList.remove('lesson-settings-open');if(S?.resumeNotes){S.resumeNotes=false;if(S.mode==='ok'){S.hf=1;S.paused=false;wake();acts()}else hfResume()}}
 function playLessonWord(t){if(S?.hf&&$('#in'))hfPause();else stopRec();speak(t)}
 
@@ -112,13 +122,15 @@ function lesson(unit=activeUnit){activeUnit=Number(unit)||1;S=null;const x=stats
  <div class="row"><button class="btn g" onclick="words()">＋ Своё слово</button><button class="btn g" onclick="resetL()">Заново</button></div>
  <button class="btn g" onclick="toggleLessonInfo()">Конспект урока</button>${lessonInfoMarkup()}${promptLanguageSelect()}<label class="fld" style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${D.table?"checked":""} onchange="D.table=this.checked;save()"> Показывать таблицу-подсказку</label>
  <div class="card" style="margin-top:14px"><details><summary>Карточки урока (${x.n})</summary>${lessonCards().map((c,i)=>`<div class="li"><span class="dot ${c.s}"></span><span data-task-preview="${i}">${esc(taskPrompt(c))}</span><span class="mk">${c.e?"✗"+c.e:""}</span></div>`).join("")}</details></div><div class="unit-launch-bottom">${unitLaunchButtons(activeUnit)}</div>`,0,"home","lesson")}
-function unitLaunchButtons(unit){const x=stats(unit),done=x.a+x.r===0;return '<div class="unit-launch"><button class="btn g" onclick="launchUnit('+unit+',0)" '+(done?'disabled':'')+' aria-label="Начать урок">▶ Начать</button><button class="btn" onclick="launchUnit('+unit+',1)" '+(done?'disabled':'')+' aria-label="Начать без рук">🎧 Без рук</button></div>'}
+function unitLaunchButtons(unit,compact=false){const x=stats(unit),done=x.a+x.r===0;
+ if(compact)return '<div class="unit-actions">'+['Начать урок','Начать без рук'].map((label,i)=>'<button aria-label="'+label+'" title="'+label+'" onclick="launchUnit('+unit+','+i+')" '+(done?'disabled':'')+'><svg viewBox="0 0 24 24" width="21" height="21" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round">'+(i?'<path d="M3 17v-5a9 9 0 0 1 18 0v5M3 14h4v7H5a2 2 0 0 1-2-2zM21 14h-4v7h2a2 2 0 0 0 2-2z"/>':'<path d="M6 4v16l14-8Z" fill="currentColor"/>')+'</svg></button>').join('')+'</div>';
+ return '<div class="unit-launch"><button class="btn g" onclick="launchUnit('+unit+',0)" '+(done?'disabled':'')+' aria-label="Начать урок">▶ Начать</button><button class="btn" onclick="launchUnit('+unit+',1)" '+(done?'disabled':'')+' aria-label="Начать без рук">🎧 Без рук</button></div>'}
 function launchUnit(unit,hf){activeUnit=unit;if(!stats(unit).a&&!stats(unit).r)return lesson(unit);startS('lesson',hf)}
 function resetL(){if(!confirm("Сбросить прогресс урока и начать заново?"))return;const a=lessonCards();a.forEach(c=>{c.s="r";c.e=0});a.sort(rnd).slice(0,50).forEach(c=>c.s="a");save();lesson()}
 function ensureOwn(){D.lex.forEach((L,i)=>{if(!L.own)return;let n=D.cards.filter(c=>c.lx==i&&c.s=="a").length,g=0;
  while(n<3&&g++<80){const t=ri(3),y=ri(3),ks=Object.keys(P).filter(k=>k!=="it"),k=ks[ri(ks.length)],c={t,y,k,lx:i,s:"a",e:0};if(!D.cards.some(d=>key(d)==key(c))){D.cards.push(c);n++}}})}
 function startS(m,hf){let cs;
- if(m=="exam")cs=D.cards.filter(c=>c.s!="r").sort((a,b)=>(b.e-a.e)+(Math.random()-.5)*2).slice(0,50);
+ if(m=="exam")cs=courseCards().filter(c=>c.s!="r").sort((a,b)=>(b.e-a.e)+(Math.random()-.5)*2).slice(0,50);
  else if(m=="dlg"){const o=D.lex.map((l,i)=>l.own?i:-1).filter(i=>i>=0);if(!o.length)return words();cs=Array.from({length:10},()=>({t:ri(3),y:2,k:"you",lx:o[ri(o.length)],dlg:1,e:0}))}
  else{if(activeUnit===1)ensureOwn();const ow=activeUnit===1?D.cards.filter(c=>c.s=="a"&&Lx(c).own).slice(0,15):[],a=lessonCards().filter(c=>c.s=="a"),r=lessonCards().filter(c=>c.s=="r").sort(rnd);
   while(ow.length+a.length<50&&r.length){const c=r.pop();c.s="a";a.push(c)}cs=ow.concat(a.slice(0,50-ow.length))}
@@ -131,58 +143,210 @@ const tiles=c=>`<div class="tiles">${c.dlg?"":tile(YI[c.y])}${tile(TI[c.t])}</di
 // Russian prompts, generated from the same grammatical card (no changes to learned state).
 const RU_T=['Прошедшее','Настоящее','Будущее'],RU_Y=['Утверждение','Отрицание','Вопрос'],RU_ORDER_T=[2,1,0],RU_ORDER_Y=[2,0,1];
 const RU_SUB={I:'Я',you:'Ты',he:'Он',she:'Она',we:'Мы',they:'Они',it:'Оно (устройство)'};
-const RU_LEX={
- 'work|here':['работать','здесь','работаю','работаешь','работает','работает','работаем','работают','работал','работала','работали','поработать'],
- 'live|in London':['жить','в Лондоне','живу','живёшь','живёт','живёт','живём','живут','жил','жила','жили','жить'],
- 'play|football':['играть','в футбол','играю','играешь','играет','играет','играем','играют','играл','играла','играли','играть'],
- 'read|books':['читать','книги','читаю','читаешь','читает','читает','читаем','читают','читал','читала','читали','читать'],
- 'speak|English':['говорить','по-английски','говорю','говоришь','говорит','говорит','говорим','говорят','говорил','говорила','говорили','говорить'],
- 'cook|dinner':['готовить','ужин','готовлю','готовишь','готовит','готовит','готовим','готовят','готовил','готовила','готовили','готовить']
-};
 const RU_NAMES={Tom:'Том',Sasha:'Саша',Sara:'Сара',Susan:'Сьюзан','James Wilson':'Джеймс Уилсон',Daniel:'Дэниел','Michael Brown':'Майкл Браун',Oliver:'Оливер','David Miller':'Дэвид Миллер','Emma Wilson':'Эмма Уилсон','Olivia Brown':'Оливия Браун',Alice:'Элис','Emily Miller':'Эмили Миллер'};
-function ruPrompt(c){
- const ext=extendedPrompt(c,'ru');if(ext)return ext;
- const L=Lx(c),k=c.k,name=characterName(c),sub=name?(RU_NAMES[name]||name):RU_SUB[k],row=RU_LEX[L.b+'|'+L.x];
- const mark=['вчера','каждый день','завтра'][c.t],neg=c.y===1?'не ':'',question=c.y===2?'?':'.';
- if(k==='it'&&L.b==='work'&&L.x==='properly')return 'Устройство '+neg+['работало','работает','будет работать'][c.t]+' исправно '+mark+question+' (it)';
- if(!row){const phrase=L.ru?.trim()||[L.b,xs(L,k)].filter(Boolean).join(' ');return (c.dlg?'Ответь о себе: ': '')+sub+' · '+phrase+' · '+RU_T[c.t].toLowerCase()+' · '+RU_Y[c.y].toLowerCase()+question}
- const ix=Object.keys(RU_SUB).indexOf(k);let verb;
- if(c.t===0)verb=k==='I'||k==='you'?row[8]+'(а)':row[k==='she'?9:k==='we'||k==='they'?10:8];
- else if(c.t===1)verb=row[2+ix];
- else verb=['буду','будешь','будет','будет','будем','будут'][ix]+' '+row[0];
- return sub+' '+neg+verb+' '+row[1]+' '+mark+question;
+// Infinitive, masculine past, six present forms, optional feminine/plural past.
+const conjugations=Object.fromEntries(`work работать работал работаю работаешь работает работаем работаете работают
+live жить жил живу живёшь живёт живём живёте живут
+play играть играл играю играешь играет играем играете играют
+read читать читал читаю читаешь читает читаем читаете читают
+speak говорить говорил говорю говоришь говорит говорим говорите говорят
+cook готовить готовил готовлю готовишь готовит готовим готовите готовят
+study изучать изучал изучаю изучаешь изучает изучаем изучаете изучают
+love любить любил люблю любишь любит любим любите любят
+drive водить водил вожу водишь водит водим водите водят
+travel путешествовать путешествовал путешествую путешествуешь путешествует путешествуем путешествуете путешествуют
+open открывать открывал открываю открываешь открывает открываем открываете открывают
+see видеть видел вижу видишь видит видим видите видят
+come приходить приходил прихожу приходишь приходит приходим приходите приходят
+go ходить ходил хожу ходишь ходит ходим ходите ходят
+know знать знал знаю знаешь знает знаем знаете знают
+finish заканчивать заканчивал заканчиваю заканчиваешь заканчивает заканчиваем заканчиваете заканчивают
+say говорить говорил говорю говоришь говорит говорим говорите говорят
+buy покупать покупал покупаю покупаешь покупает покупаем покупаете покупают
+drink пить пил пью пьёшь пьёт пьём пьёте пьют
+eat обедать обедал обедаю обедаешь обедает обедаем обедаете обедают
+feel чувствовать чувствовал чувствую чувствуешь чувствует чувствуем чувствуете чувствуют
+fly летать летал летаю летаешь летает летаем летаете летают
+forget забывать забывал забываю забываешь забывает забываем забываете забывают
+hope надеяться надеялся надеюсь надеешься надеется надеемся надеетесь надеются надеялась надеялись
+give дарить дарил дарю даришь дарит дарим дарите дарят
+hear слышать слышал слышу слышишь слышит слышим слышите слышат
+lose терять терял теряю теряешь теряет теряем теряете теряют
+ask задавать задавал задаю задаёшь задаёт задаём задаёте задают
+answer отвечать отвечал отвечаю отвечаешь отвечает отвечаем отвечаете отвечают
+help помогать помогал помогаю помогаешь помогает помогаем помогаете помогают
+take делать делал делаю делаешь делает делаем делаете делают
+meet встречать встречал встречаю встречаешь встречает встречаем встречаете встречают
+pay оплачивать оплачивал оплачиваю оплачиваешь оплачивает оплачиваем оплачиваете оплачивают
+sleep спать спал сплю спишь спит спим спите спят
+make составлять составлял составляю составляешь составляет составляем составляете составляют
+get получать получал получаю получаешь получает получаем получаете получают
+find находить находил нахожу находишь находит находим находите находят
+think думать думал думаю думаешь думает думаем думаете думают
+tell рассказывать рассказывал рассказываю рассказываешь рассказывает рассказываем рассказываете рассказывают
+show показывать показывал показываю показываешь показывает показываем показываете показывают
+leave уходить уходил ухожу уходишь уходит уходим уходите уходят
+put класть клал кладу кладёшь кладёт кладём кладёте кладут
+bring приносить приносил приношу приносишь приносит приносим приносите приносят
+begin начинать начинал начинаю начинаешь начинает начинаем начинаете начинают
+write писать писал пишу пишешь пишет пишем пишете пишут
+set ставить ставил ставлю ставишь ставит ставим ставите ставят
+run бегать бегал бегаю бегаешь бегает бегаем бегаете бегают
+sit сидеть сидел сижу сидишь сидит сидим сидите сидят
+grow выращивать выращивал выращиваю выращиваешь выращивает выращиваем выращиваете выращивают
+understand понимать понимал понимаю понимаешь понимает понимаем понимаете понимают
+look смотреть смотрел смотрю смотришь смотрит смотрим смотрите смотрят
+turn поворачивать поворачивал поворачиваю поворачиваешь поворачивает поворачиваем поворачиваете поворачивают
+call звонить звонил звоню звонишь звонит звоним звоните звонят
+want хотеть хотел хочу хочешь хочет хотим хотите хотят
+like любить любил люблю любишь любит любим любите любят
+commute добираться добирался добираюсь добираешься добирается добираемся добираетесь добираются добиралась добирались
+arrive приезжать приезжал приезжаю приезжаешь приезжает приезжаем приезжаете приезжают`.split('\n').map(row=>{const [b,...forms]=row.split(' ');return [b,forms]}));
+// Completed actions often sound more natural in Russian with a perfective verb.
+const completedRu=Object.fromEntries(`read прочитал прочитаю прочитаешь прочитает прочитаем прочитают
+cook приготовил приготовлю приготовишь приготовит приготовим приготовят
+open открыл открою откроешь откроет откроем откроют
+see увидел увижу увидишь увидит увидим увидят
+come пришёл приду придёшь придёт придём придут пришла пришли
+go пошёл пойду пойдёшь пойдёт пойдём пойдут пошла пошли
+finish закончил закончу закончишь закончит закончим закончат
+say сказал скажу скажешь скажет скажем скажут
+buy купил куплю купишь купит купим купят
+drink выпил выпью выпьешь выпьет выпьем выпьют
+eat пообедал пообедаю пообедаешь пообедает пообедаем пообедают
+fly полетел полечу полетишь полетит полетим полетят
+forget забыл забуду забудешь забудет забудем забудут
+give подарил подарю подаришь подарит подарим подарят
+hear услышал услышу услышишь услышит услышим услышат
+lose потерял потеряю потеряешь потеряет потеряем потеряют
+ask задал задам задашь задаст зададим зададут
+answer ответил отвечу ответишь ответит ответим ответят
+help помог помогу поможешь поможет поможем помогут помогла помогли
+take сделал сделаю сделаешь сделает сделаем сделают
+meet встретил встречу встретишь встретит встретим встретят
+pay оплатил оплачу оплатишь оплатит оплатим оплатят
+make составил составлю составишь составит составим составят
+get получил получу получишь получит получим получат
+find нашёл найду найдёшь найдёт найдём найдут нашла нашли
+tell рассказал расскажу расскажешь расскажет расскажем расскажут
+show показал покажу покажешь покажет покажем покажут
+leave ушёл уйду уйдёшь уйдёт уйдём уйдут ушла ушли
+put положил положу положишь положит положим положат
+bring принёс принесу принесёшь принесёт принесём принесут принесла принесли
+begin начал начну начнёшь начнёт начнём начнут
+write написал напишу напишешь напишет напишем напишут
+set поставил поставлю поставишь поставит поставим поставят
+understand понял пойму поймёшь поймёт поймём поймут
+turn повернул поверну повернёшь повернёт повернём повернут
+call позвонил позвоню позвонишь позвонит позвоним позвонят
+arrive приехал приеду приедешь приедет приедем приедут`.split('\n').map(row=>{const [b,...forms]=row.split(' ');return [b,forms]}));
+function russianSentence(c){
+ const L=Lx(c),{k,t,y}=c,neg=y===1?'не ':'',f=k==='she',plural=['we','they'].includes(k),i={I:0,you:1,he:2,she:2,it:2,we:3,they:5}[k];
+ const who={I:'я',you:'ты',he:'он',she:'она',it:'устройство',we:'мы',they:'они'}[k],future=['буду','будешь','будет','будем','будете','будут'][i],past=plural?'были':f?'была':k==='it'?'было':'был';
+ const phrase=(...a)=>cap(a.filter(Boolean).join(' ').replace(/\s+/g,' ').trim())+(y===2?'?':'.');
+ if(L.kind==='nameQuestion')return 'Как её зовут?';
+ if(L.kind==='possessiveSubject'){
+  if(L.x==='their problem')return phrase('их проблема',neg+'серьёзная');
+  return phrase({'my name':'меня','his name':'его','her name':'её'}[L.x],'зовут',neg+({Misha:'Миша',Oleg:'Олег',Darya:'Дарья'}[L.target]));
+ }
+ if(L.kind==='wouldLike')return phrase(['мне','тебе',f?'ей':'ему','нам','','им'][i],neg+'хотелось бы путешествовать');
+ if(['be','possessive'].includes(L.kind)){
+  let x=L.ru;
+  if(L.x==='ready')x=plural?'готовы':f?'готова':k==='it'?'готово':'готов';
+  if(L.x==='a student')x=plural?(t===1?'студенты':'студентами'):f?(t===1?'студентка':'студенткой'):(t===1?'студент':'студентом');
+  if(L.kind==='possessive'){const j=POSSESSIVES.findIndex(([p])=>L.x===p+' friend');x=(f?['моя','твоя','его','её','его','наша','их']:['мой','твой','его','её','его','наш','их'])[j]+(f?' подруга':' друг')}
+  return phrase(who,neg+(t===1?'':t===2?future:past),x)
+ }
+ const forms=conjugations[L.wh==='how'?'commute':L.x==='from London'?'arrive':L.b];
+ if(L.own||!forms)return [RU_Y[y],RU_T[t],RU_SUB[k],L.ru||[L.b,xs(L,k)].join(' ')].join(' · ');
+ let verb=t===2?future+' '+forms[0]:t===1?forms[i+2]:plural?(forms[9]||forms[1]+'и'):f?(forms[8]||forms[1]+'а'):k==='it'?forms[1]+'о':forms[1];
+ const completed=completedRu[L.x==='from London'?'arrive':L.b];
+ if(completed&&L.kind!=='continuous'&&k!=='it'&&t!==1){
+  if(t===0)verb=plural?(completed[7]||completed[0]+'и'):f?(completed[6]||completed[0]+'а'):completed[0];
+  else verb=completed[i===5?5:i+1]
+ }
+ let x=({'here':'здесь','in London':'в Лондоне','football':'в футбол','books':'книги','English':'по-английски','dinner':'ужин','properly':'исправно','music':'музыку','a car':'машину','a lot':'много','the door':'дверь','a friend':'друга','home':'домой','to work':'на работу','the answer':'ответ','the task':'задание','hello':'«привет»','a ticket':'билет','water':'воду','lunch':'','better':'себя лучше','to Paris':'в Париж','the password':'пароль','for the best':'на лучшее','a gift':'подарок','the keys':'ключи','a question':'вопрос','a photo':'фотографию','the bill':'счёт','well':'хорошо','a plan':'план','a message':'сообщение','about work':'о работе','a story':'историю','the book on the table':'книгу на стол','a bag':'сумку','the lesson':'урок','a letter':'письмо','an alarm':'будильник','in the park':'в парке','by the window':'у окна','plants':'растения','the question':'вопрос','at the picture':'на картинку','left':'налево','in Moscow':'в Москве','to school':'в школу','from London':'из Лондона','a book':'книгу','to speak English':'говорить по-английски','to dance':'танцевать','to be your friend':'быть твоим другом','to travel':'путешествовать'})[L.x]||'';
+ if(L.b==='study')x='английский';if(L.b==='leave')x='из дома';if(L.b==='answer')x='на вопрос';if(L.b==='help'&&L.x==='a friend')x='другу';
+ if(L.kind==='object'&&L.x==='it'&&L.b==='call')return phrase(who,neg+verb,'туда');
+ if(L.kind==='object'){const j=OBJECTS.findIndex(([p])=>p===L.x);x=(L.b==='see'?['меня','тебя','его','её','это','нас','их']:['мне','тебе','ему','ей','этому','нам','им'])[j]}
+ if(L.kind==='whoSubject')return phrase('кто',verb,'тебе');
+ const wh={what:'что',who:'кого',where:'где',when:'когда',why:'почему',how:'как'}[L.wh];
+ const time=L.kind==='continuous'?['в тот момент','сейчас','в этот момент завтра'][t]:'';
+ return phrase(wh,who,neg+verb,x,time)
 }
-function taskPrompt(c){return extendedPrompt(c,promptLanguage)|| (promptLanguage==='short'?compactPrompt(c):promptLanguage==='en'?promptText(c):ruPrompt(c))}
-function taskLabel(c){return c.dlg?'Ответь о себе на английском':promptLanguage==='ru'?(Lx(c).unit?'Построй предложение':'Переведи на английский'):'Build a sentence'}
-function grammarTable(c,th){if(unitOf(c)>1)return `<div id="tb" class="${th?'':'hide'} notes-pattern">${esc(UNITS[unitOf(c)].desc)}</div>`;
- return `<table id="tb" class="grammar-matrix ${th?'':'hide'}"><thead><tr><th></th>${RU_ORDER_Y.map(y=>`<th>${RU_Y[y]}</th>`).join('')}</tr></thead><tbody>${RU_ORDER_T.map(t=>`<tr><th scope="row">${RU_T[t]}</th>${RU_ORDER_Y.map(y=>`<td class="${t===c.t&&y===c.y?'on':''}" aria-label="${RU_T[t]+' '+RU_Y[y]}">${t===c.t&&y===c.y?'●':'—'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+function ruPrompt(c){return russianSentence(c)}
+function taskPrompt(c){return promptLanguage==="ru"?ruPrompt(c):extendedPrompt(c,promptLanguage)|| (promptLanguage==='short'?compactPrompt(c):promptLanguage==='en'?promptText(c):ruPrompt(c))}
+function taskLabel(c){if(c.dlg)return 'Ответь о себе на английском';if(promptLanguage!=='ru')return 'Build a sentence';return 'Переведи · '+(Lx(c).kind==='wouldLike'?'would like':TN[c.t]+(Lx(c).kind==='continuous'?' Continuous':''))}
+function allowedCell(l,t,y){
+ return (!['wh','whoSubject','nameQuestion'].includes(l.kind)||y===2)&&(!['nameQuestion','wouldLike','possessiveSubject','possessive'].includes(l.kind)||t===1)
 }
-
-function card(){clearWrongAdvance();S.resumeQuick=false;cancelAudio();if(S.hf){S.tok++}const c=cur(),L=Lx(c);S.tries=0;S.mode="ask";S.manualPaused=false;S.promptPending=false;S.wh=characterName(c)||S.names[S.q[0]];const th=!c.dlg&&D.table;
+function practiceGrid(c,id,initial=false){
+ const unit=unitOf(c),l=Lx(c),nominal=['whoSubject','nameQuestion','possessiveSubject'].includes(l.kind);
+ const available=new Set(D.cards.map(x=>x.lx));const options=D.lex.map((v,i)=>({v,i})).filter(({v,i})=>i===c.lx||(!v.own&&(v.unit||1)===unit&&available.has(i))).map(({v,i})=>'<option value="'+i+'" '+(i===c.lx?'selected':'')+'>'+esc([v.wh,v.b,v.x,v.target].filter(Boolean).join(' '))+'</option>').join('');
+ const persons=['I','you','he','she','we','they','it',...new Set([...D.names.he,...D.names.she,'Daniel','Masha','Misha','Dasha'])];
+ return `<div class="matrix-editor" id="${id}" data-t="${c.t}" data-y="${c.y}"><div class="matrix-fields"><select aria-label="Слово или конструкция" onchange="drawMatrix('${id}')">${options}</select><select aria-label="Кто" ${nominal?'disabled':''} onchange="drawMatrix('${id}')">${persons.map(k=>'<option '+(k===c.k?'selected':'')+'>'+esc(k)+'</option>').join('')}</select></div><div class="matrix-body">${matrixCells(c,id)}</div><div class="matrix-example" aria-live="polite" ${initial?'':'hidden'}></div></div>`
+}
+function matrixCells(c,id){
+ return '<table class="grammar-matrix"><thead><tr><th></th>'+RU_ORDER_Y.map(y=>'<th>'+RU_Y[y]+'</th>').join('')+'</tr></thead><tbody>'+RU_ORDER_T.map(t=>'<tr><th scope="row">'+RU_T[t]+'</th>'+RU_ORDER_Y.map(y=>{
+ const on=t===c.t&&y===c.y,ok=allowedCell(Lx(c),t,y);
+ return '<td class="'+(on?'on':'')+'"><button type="button" aria-pressed="'+on+'" aria-label="'+RU_T[t]+', '+RU_Y[y]+'" '+(ok?'onclick="drawMatrix(\''+id+'\','+t+','+y+')"':'disabled')+'>'+(ok?['+','−','?'][y]:'—')+'</button></td>'
+ }).join('')+'</tr>').join('')+'</tbody></table>'
+}
+function drawMatrix(id,t,y){
+ const box=$('#'+id);if(!box)return;
+ const [word,person]=box.querySelectorAll('select'),lx=Number(word.value),l=D.lex[lx],name=person.value;
+ const nominal=['whoSubject','nameQuestion','possessiveSubject'].includes(l.kind);
+ person.disabled=nominal;
+ const k=nominal?'he':Object.hasOwn(P,name)?name:D.names.she.includes(name)||['Masha','Dasha'].includes(name)?'she':'he';
+ t=t??Number(box.dataset.t);y=y??Number(box.dataset.y);
+ if(!allowedCell(l,t,y)){if(['wh','whoSubject','nameQuestion'].includes(l.kind))y=2;if(!allowedCell(l,t,y))t=1}
+ box.dataset.t=t;box.dataset.y=y;const c={t,y,k,lx};
+ box.querySelector('.matrix-body').innerHTML=matrixCells(c,id);
+ const parts=sl(c).map(s=>s.t==='S'&&!nominal&&!Object.hasOwn(P,name)?{...s,w:name}:s);
+ const en=cap(parts.map(s=>s.w).join(' '))+(y===2?'?':'.');
+ let ru=ruPrompt(c);if(!nominal&&!Object.hasOwn(P,name)&&l.kind==='wouldLike')ru=ru.replace(/^(Ему|Ей)/,'Персонажу '+name);else if(!nominal&&!Object.hasOwn(P,name))ru=ru.replace(/(^| )(он|она)(?= |[?.])/i,(_,space)=>space+(RU_NAMES[name]||name));
+ const ex=box.querySelector('.matrix-example');ex.hidden=false;ex.innerHTML='<button class="lnk" data-t="'+esc(en)+'" onclick="playLessonWord(this.dataset.t)">▶ '+esc(en)+'</button><div class="mk">'+esc(ru)+'</div>'
+}
+function grammarTable(c,th){return '<div id="tb" class="'+(th?'':'hide')+'">'+practiceGrid(c,'taskGrid')+'</div>'}
+function switchSessionMode(hf){
+ if(!S||!$('#in'))return;
+ const value=$('#in').value,feedback=$('#fb').innerHTML,old={tries:S.tries,mode:S.mode};
+ clearWrongAdvance();stopRec();cancelAudio();releaseWake();S.tok++;S.hf=hf?1:0;S.paused=false;
+ card(true);Object.assign(S,old);$('#in').value=value;$('#fb').innerHTML=feedback;acts();
+ if(hf){wake();if(S.mode!=='ok'){if(value||S.tries)hfListen(++S.tok);else hfRun()}}
+}
+function sessionLanguage(value){
+ if(!S)return;
+ const listen=!!S.hf;clearWrongAdvance();stopRec();cancelAudio();S.tok++;setPromptLanguage(value);S.promptPending=false;
+ const other=$('#lessonQuick #promptLanguage');if(other)other.value=value;
+ $('#taskAudio').textContent='';refreshTaskAudio();prepareWindow();
+ if(S.mode!=='ok'&&!S.paused){if(listen)hfRun();else if(normalPromptAuto)playCurrentTask()}
+}
+function card(switching=false){clearWrongAdvance();S.resumeQuick=false;cancelAudio();if(S.hf){S.tok++}const c=cur(),L=Lx(c);S.tries=0;S.mode="ask";S.manualPaused=false;S.promptPending=false;S.wh=characterName(c)||S.names[S.q[0]];const th=!c.dlg&&D.table;
  view(`<div class="top"><button class="back" onclick="goBack()">‹</button><span class="tag">${{lesson:UNITS[S.unit||activeUnit].title,exam:"Экзамен",dlg:"Диалог"}[S.m]}${L.own?" · моё слово":""}</span><button class="lnk" onclick="fix()">⚑ исправить</button><button class="lnk" onclick="D.table=!D.table;save();$('#tb')&&$('#tb').classList.toggle('hide')">таблица</button></div>
- <details class="lesson-menu"><summary aria-label="Меню урока">Меню урока <span>⌄</span></summary><div class="lesson-tools"><button class="btn g" id="quickToggle" type="button" aria-expanded="false" aria-controls="lessonQuick" onclick="openQuickSettings()">⚙ Настройки</button><button class="btn g" type="button" onclick="toggleLessonInfo()">ⓘ Об уроке</button></div></details>${quickSettingsMarkup()}
+ <details class="lesson-menu"><summary aria-label="Меню урока">Меню урока <span>⌄</span></summary>${promptLanguageSelect().replace('id="promptLanguage"','id="sessionPrompt"').replace('setPromptLanguage','sessionLanguage')}<label class="prompt-auto"><input type="checkbox" ${S.hf||S.paused?'checked':''} onchange="switchSessionMode(this.checked)"> Без рук</label><div class="lesson-tools"><button class="btn g" id="quickToggle" type="button" aria-expanded="false" aria-controls="lessonQuick" onclick="openQuickSettings()">⚙ Настройки</button><button class="btn g" type="button" onclick="toggleLessonInfo()">ⓘ Об уроке</button></div></details>${quickSettingsMarkup()}
  <div class="card task-card"><div class="task-heading"><div class="tag" id="taskLabel">${taskLabel(c)}</div><button type="button" class="task-play" onclick="playCurrentTask()" aria-label="Озвучить задание" title="Озвучить задание · Ctrl + Space"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5ZM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg></button></div><div class="task russian-task" id="taskText" lang="${promptLanguage==="ru"?"ru":"en"}">${esc(taskPrompt(c))}</div>
- ${c.dlg?'':grammarTable(c,th)}</div>${lessonInfoMarkup(true)}
+ ${c.dlg?'':grammarTable(c,th)}<div class="mk" id="taskAudio"></div></div>${lessonInfoMarkup(true)}
  ${S.hf?'<div class="row"><button class="btn g" onclick="hfPause()" title="Alt + Space">⏸ Пауза</button><button class="btn g" onclick="hfRepeat()">🔊 Повторить</button></div><div class="mk" id="speechHint" style="margin-top:8px"></div>':S.paused?'<div class="row"><button class="btn" onclick="hfResume()">▶ Продолжить без рук</button></div>':""}<div class="iw"><input id="in" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Скажи в микрофон или напиши…"><button class="er" onclick="erase()" aria-label="Стереть">✕</button></div>
  <div id="fb"></div><div class="row" id="act"></div>
  <div class="micwrap"><button class="mic mic-wide" id="mic" aria-label="Говорить" title="Space — начать или перезапустить запись"><span class="mic-symbol">🎤</span><span class="mic-meter mic-wave" id="micMeter" data-state="off" aria-hidden="true"><i style="--amp:0.43;--delay:0.000s;--speed:0.62s"></i><i style="--amp:0.51;--delay:-0.057s;--speed:0.74s"></i><i style="--amp:0.58;--delay:-0.114s;--speed:0.86s"></i><i style="--amp:0.65;--delay:-0.171s;--speed:0.98s"></i><i style="--amp:0.72;--delay:-0.228s;--speed:1.10s"></i><i style="--amp:0.78;--delay:-0.285s;--speed:0.62s"></i><i style="--amp:0.84;--delay:-0.342s;--speed:0.74s"></i><i style="--amp:0.88;--delay:-0.399s;--speed:0.86s"></i><i style="--amp:0.93;--delay:-0.456s;--speed:0.98s"></i><i style="--amp:0.96;--delay:-0.513s;--speed:1.10s"></i><i style="--amp:0.98;--delay:-0.570s;--speed:0.62s"></i><i style="--amp:1.00;--delay:-0.627s;--speed:0.74s"></i><i style="--amp:1.00;--delay:-0.684s;--speed:0.86s"></i><i style="--amp:1.00;--delay:-0.741s;--speed:0.98s"></i><i style="--amp:0.98;--delay:-0.798s;--speed:1.10s"></i><i style="--amp:0.96;--delay:-0.855s;--speed:0.62s"></i><i style="--amp:0.93;--delay:-0.912s;--speed:0.74s"></i><i style="--amp:0.88;--delay:-0.969s;--speed:0.86s"></i><i style="--amp:0.84;--delay:-1.026s;--speed:0.98s"></i><i style="--amp:0.78;--delay:-1.083s;--speed:1.10s"></i><i style="--amp:0.72;--delay:-1.140s;--speed:0.62s"></i><i style="--amp:0.65;--delay:-1.197s;--speed:0.74s"></i><i style="--amp:0.58;--delay:-1.254s;--speed:0.86s"></i><i style="--amp:0.51;--delay:-1.311s;--speed:0.98s"></i><i style="--amp:0.43;--delay:-1.368s;--speed:1.10s"></i></span><span class="mk" id="micSignal">Микрофон выключен</span><span class="tag" id="ml">Нажми и говори</span></button></div>`,1,null,"session");
- $("#in").addEventListener("keydown",e=>{if(e.key==="Enter")check()});acts();mic();prog();if(S.hf){$("#speechHint").textContent=speechHint();hfRun()}else if(!S.paused&&normalPromptAuto)playCurrentTask();prepareWindow()}
+ $("#in").addEventListener("input",()=>{if(S.mode==='wrong'){S.mode='ask';acts()}});$("#in").addEventListener("keydown",e=>{if(e.key==="Enter")check()});acts();mic();prog();if(S.hf){$("#speechHint").textContent=speechHint();if(!switching)hfRun()}else if(!switching&&!S.paused&&normalPromptAuto)playCurrentTask();prepareWindow();refreshTaskAudio()}
 function fix(){const c=cur(),a=prompt("Как правильно сказать? (сохраню как допустимый вариант)",c.dlg?"":sent(c));if(!a||!a.trim())return;
  (D.alt[key(c)]=D.alt[key(c)]||[]).push(norm(a));save();$("#fb").innerHTML='<div class="msg ok">Вариант принят: засчитаю его как верный</div>'}
-function erase(){if(S.hf){hfRetry();return}stopRec();$("#in").value="";if(S.mode!="ok")$("#fb").innerHTML="";$("#ml").textContent="Стёрто — диктуй снова";$("#in").focus()}
+function erase(){if(S.hf){hfRetry();return}stopRec();if(S.mode==='wrong'){S.mode='ask';acts()}$("#in").value="";if(S.mode!="ok")$("#fb").innerHTML="";$("#ml").textContent="Стёрто — диктуй снова";$("#in").focus()}
 function retryWrong(){if(!S||S.mode!=="wrong")return;S.mode="ask";acts();restartSpeech()}
 function restartSpeech(){if(!S||S.mode==="ok")return;if(S.mode==="wrong"){retryWrong();return}if(S.paused){hfResume();return}if(S.hf){hfRetry();return}const resume=S.manualPaused;S.manualPaused=false;cancelAudio();stopRec();if(!resume){$("#in").value="";$("#fb").innerHTML=""}startManualSpeech()}
 function startManualSpeech(){if(!S||S.mode==="ok")return;if(isLocalCaptureEngine())startSelectedLocal(null,false);else startBrowserRecognition(null,false)}
-function acts(){const micButton=$("#mic");if(micButton)micButton.disabled=S.mode==="ok";$("#act").innerHTML=S.mode=="ok"?`<button class="btn" onclick="next()">Дальше →</button>`:S.mode==="wrong"?`<button class="btn g" onclick="retryWrong()">Ещё раз</button><button class="btn" onclick="next()">Дальше →</button>`:`<button class="btn" onclick="check()">Проверить</button>`}
-function pick(c,v){if(c.dlg){const A=build(c.t,0,"I",Lx(c)),B=build(c.t,1,"I",Lx(c)),a=diff(A,v),b=diff(B,v);return a.bad.length<=b.bad.length?{sx:A,d:a}:{sx:B,d:b}}const marker=MK[c.t].toLowerCase(),n=norm(v);let best=null;for(const sx of answerVariants(c)){const expected=norm(sx.map(s=>s.w).join(" "));const inputs=new Set([n]);if(!Lx(c).wh&&!Lx(c).kind?.includes("continuous")&&!(" "+expected+" ").includes(" "+marker+" ")){const variations=c.t===1?[marker,"everyday"]:[marker];for(const m of variations){if(n.endsWith(" "+m))inputs.add(n.slice(0,-m.length-1));if(n.startsWith(m+" "))inputs.add(n.slice(m.length+1));}}const subject=norm(sx.find(s=>s.t==='S')?.w||'');if(subject&&expected.startsWith(subject+" is "))for(const input of [...inputs])if(input.startsWith(subject+"'s "))inputs.add(subject+" is "+input.slice(subject.length+3));for(const input of inputs){const d=diff(sx,input);if(!best||d.bad.length<best.d.bad.length)best={sx,d};if(!d.bad.length)return best}}return best}
+function acts(){const micButton=$("#mic");if(micButton)micButton.disabled=S.mode==="ok";$("#act").innerHTML=S.mode=="ok"?`<button class="btn" onclick="next()">Дальше →</button>`:S.mode==="wrong"?`<button class="btn g" onclick="check()">Проверить</button><button class="btn" onclick="next()">Дальше →</button>`:`<button class="btn" onclick="check()">Проверить</button>`}
+function pick(c,v){if(c.dlg){const A=build(c.t,0,"I",Lx(c)),B=build(c.t,1,"I",Lx(c)),a=diff(A,v),b=diff(B,v);return a.bad.length<=b.bad.length?{sx:A,d:a}:{sx:B,d:b}}const marker=MK[c.t].toLowerCase(),n=norm(v);let best=null;for(const sx of answerVariants(c)){const expected=norm(sx.map(s=>s.w).join(" "));const inputs=new Set([n]);if(!Lx(c).wh&&!Lx(c).kind?.includes("continuous")&&!(" "+expected+" ").includes(" "+marker+" ")){const variations=c.t===1?[marker,"everyday"]:[marker];for(const m of variations){if(n.endsWith(" "+m))inputs.add(n.slice(0,-m.length-1));if(n.startsWith(m+" "))inputs.add(n.slice(m.length+1));}}const subject=norm(sx.find(s=>s.t==='S')?.w||'');if(subject&&expected.startsWith(subject+" would like ")&&n.startsWith(subject+"'d like "))inputs.add(subject+" would "+n.slice(subject.length+3));if(subject&&expected.startsWith(subject+" is "))for(const input of [...inputs])if(input.startsWith(subject+"'s "))inputs.add(subject+" is "+input.slice(subject.length+3));for(const input of inputs){const d=diff(sx,input);if(!best||d.bad.length<best.d.bad.length)best={sx,d};if(!d.bad.length)return best}}return best}
 function check(silent=false){if(!silent&&finishSpeechForCheck())return;if(S.hf&&!silent){hfJudge(S.tok);return}const c=cur(),v=visibleSpeech($("#in").value);$("#in").value=v;if(!v.trim()||S.mode=="ok")return;stopRec();
  const{sx,d}=pick(c,v),fb=$("#fb"),al=(D.alt[key(c)]||[]).includes(norm(v));
- if(!d.bad.length||al){if(S.tries==0&&c.st!="bad"){c.st="ok";if(S.m=="lesson")c.s="l"}S.mode="ok";fb.innerHTML=`<div class="msg ok">Верно ✓</div>`+chips(sx)+variantButtons(c,sx);if(!silent)saySequence(al?[v]:feedbackAnswers(c,sx),null,cardVoice(c))}
- else{S.tries++;S.mode="wrong";if(c.st!="bad"){c.st="bad";c.e++;if(S.m=="exam"&&c.s=="l")c.s="a"}fb.innerHTML=`<div class="msg bad">Неправильно</div><div class="mk">Распознано: ${esc(v)}</div>`+chips(sx)+variantButtons(c,sx);if(!silent)say("Incorrect.",null,cardVoice(c))}
+ if(!d.bad.length||al){if(S.tries==0&&c.st!="bad"){c.st="ok";if(S.m=="lesson")c.s="l"}S.mode="ok";fb.innerHTML=`<div class="msg ok">Верно ✓</div>`+chips(sx)+variantButtons(c,sx);if(!silent){const session=S,tok=S.tok;saySequence(["Correct.",al?v:answerText(c,sx)],()=>{if(S===session&&S.tok===tok&&cur()===c&&S.mode==='ok'){clearWrongAdvance();wrongTimer=setTimeout(()=>{if(S===session&&S.tok===tok&&cur()===c&&S.mode==='ok'&&$('#in'))next()},500)}},cardVoice(c))}}
+ else{S.tries++;S.mode="wrong";if(c.st!="bad"){c.st="bad";c.e++;if(S.m=="exam"&&c.s=="l")c.s="a"}fb.innerHTML=`<div class="msg bad">${S.tries===1?'Неправильно. Попробуй ещё раз.':'Повтори образец или переходи дальше.'}</div><div class="mk">Твой ответ · ${esc(v)}</div>`+(S.tries>1?chips(sx):'');if(!silent){saySequence(retryFeedback(c,sx),null,cardVoice(c));$("#in").select()}}
  save();acts();prog()}
 function reveal(){const c=cur(),sx=c.dlg?build(c.t,0,"I",Lx(c)):sl(c);if(S.hf){stopRec();hfCommand('show',S.tok);return}$("#fb").innerHTML=`<div class="msg">Образец (нажми — услышишь), потом повтори вслух:</div>`+chips(sx)+variantButtons(c,sx);saySequence(feedbackAnswers(c,sx),null,cardVoice(c));$("#in").value=""}
 function skip(){S.q.push(S.q.shift());card()}
-function next(){clearWrongAdvance();S.q.shift();S.q.length?card():finish()}
+function next(){if(!S?.q?.length)return;clearWrongAdvance();stopRec();cancelAudio();S.q.shift();S.q.length?card():finish()}
 function finish(){if(S.hf||S.paused)hfStop(1);clearPreloads();const n=S.cs.length,ok=S.cs.filter(c=>c.st=="ok").length,x=stats(),pc=Math.round(ok/n*100),ls=S.m=="lesson";
  view(`<div class="top"><span class="tag">${ls?"Сессия":S.m=="exam"?"Экзамен":"Диалог"} завершён</span></div><div class="card"><div class="big">${pc}%</div>
  <p class="sub" style="text-align:center;margin:0">${pc>=90?"Порог 90% взят 🎉":"Порог 90% не взят"}${S.m=="exam"&&pc<90?" — ошибочные вернулись в набор":""}</p>
@@ -192,7 +356,7 @@ function finish(){if(S.hf||S.paused)hfStop(1);clearPreloads();const n=S.cs.lengt
 function prog(){const n=S.cs.length,ok=S.cs.filter(c=>c.st=="ok").length,bad=S.cs.filter(c=>c.st=="bad").length;
  $("#prog .pi").innerHTML=`<div class="seg">${S.cs.map(c=>`<i class="${c.st=="new"?"":c.st}"></i>`).join("")}<span class="mark"></span></div>
  <div class="stat"><span>✓ <b>${ok}</b> &nbsp; ✗ <b>${bad}</b> &nbsp; осталось <b>${S.q.length}</b></span><span>сессия <b>${Math.round(ok/n*100)}%</b> из 90%</span></div>`}
-function exam(){const n=D.cards.filter(c=>c.s!="r").length;
+function exam(){const n=courseCards().filter(c=>c.s!="r").length;
  view(`<h1>Экзамен</h1><p class="sub">50 карточек из всех пройденных уроков и твоих слов. Чаще попадаются те, где были ошибки. Порог 90%. Выученная карточка с ошибкой возвращается в набор.</p>
  <div class="card"><span class="mk">доступно карточек: <b>${n}</b></span></div><button class="btn" onclick="startS('exam')" ${n<10?"disabled":""}>Начать экзамен</button><button class="btn g" style="margin-top:10px" onclick="startS('exam',1)" ${n<10?"disabled":""}>🎧 Экзамен без рук</button>`,0,"exam")}
 function stats_(){const g=[0,1,2].map(y=>[0,1,2].map(t=>D.cards.filter(c=>c.t==t&&c.y==y).reduce((s,c)=>s+c.e,0))),mx=Math.max(1,...g.flat()),top=D.cards.filter(c=>c.e).sort((a,b)=>b.e-a.e).slice(0,5),x=stats();
@@ -238,5 +402,5 @@ function mic(){
 
 
 // Session keyboard shortcuts; leave ordinary typing and native button activation intact.
-document.addEventListener("keydown",e=>{if(e.code!=="Space"||e.repeat||e.isComposing||!$("#in")||!$("#mic")||!S||S.mode==="ok"||e.metaKey||e.shiftKey)return;if(e.ctrlKey&&e.altKey)return;const editable=e.target?.closest?.("input,textarea,select,[contenteditable=true]");if(!e.ctrlKey&&!e.altKey&&editable)return;if($("#lessonQuick")&&!$("#lessonQuick").hidden||$("#lessonInfo")&&!$("#lessonInfo").hidden)return;e.preventDefault();if(e.ctrlKey){if(S.hf)hfRepeat();else if(!S.paused)playCurrentTask(false)}else if(e.altKey){if(S.hf)hfPause();else if(S.paused)hfResume();else if(S.manualPaused)restartSpeech();else{S.manualPaused=true;cancelAudio();stopRec();$("#ml").textContent="Пауза — нажми микрофон для продолжения"}}else restartSpeech()});
+document.addEventListener("keydown",e=>{if(e.code!=="Space"||e.repeat||e.isComposing||!$("#in")||!$("#mic")||!S||e.metaKey||e.shiftKey)return;if(e.ctrlKey&&e.altKey)return;const editable=e.target?.closest?.("input,textarea,select,[contenteditable=true]");if(e.target?.closest?.(".lesson-menu, .matrix-editor"))return;if($("#lessonQuick")&&!$("#lessonQuick").hidden||$("#lessonInfo")&&!$("#lessonInfo").hidden)return;if(!e.ctrlKey&&!e.altKey&&!S.paused&&(S.mode==='ok'||S.mode==='wrong')){e.preventDefault();next();return}if(S.mode==='ok'||!e.ctrlKey&&!e.altKey&&editable)return;e.preventDefault();if(e.ctrlKey){if(S.hf)hfRepeat();else if(!S.paused)playCurrentTask(false)}else if(e.altKey){if(S.hf)hfPause();else if(S.paused)hfResume();else if(S.manualPaused)restartSpeech();else{S.manualPaused=true;cancelAudio();stopRec();$("#ml").textContent="Пауза — нажми микрофон для продолжения"}}else restartSpeech()});
 

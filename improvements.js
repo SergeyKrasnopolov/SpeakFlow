@@ -44,7 +44,7 @@ function prioritizeLessonAudio(){
 function renderTtsPool(){const el=$('#ttsPoolStatus');if(el)el.textContent='Потоки: '+[...ttsPool].filter(s=>s.job).length+' / '+poolLimit()+(poolCap<ttsThreads()?' · ограничено до '+poolCap+' после сбоя':'')+' · очередь '+queue.length}
 function trimPool(){const max=poolLimit();for(const slot of [...ttsPool].reverse()){if(ttsPool.size<=max)break;if(!slot.job){slot.worker.terminate();ttsPool.delete(slot)}}}
 
-const FEEDBACK=['Correct.','Incorrect.','The answer is.','Say your answer first.','Not quite.','Try again.','Try again, or say next.'];
+const FEEDBACK=['Correct.','Incorrect.','The answer is.','Say your answer first.','Not quite.','Try again.','Say next to continue, or try again.'];
 const CHARACTER_NAMES={he:['Tom','James Wilson','Daniel','Michael Brown','Oliver','David Miller'],she:['Sara','Emma Wilson','Susan','Olivia Brown','Alice','Emily Miller']};
 function characterName(c){
  if(c.dlg||['whoSubject','possessiveSubject','nameQuestion'].includes(Lx(c)?.kind)||!CHARACTER_NAMES[c.k])return '';
@@ -88,8 +88,8 @@ function activeVoice(){return S&&$('#in')&&S.q.length?cardVoice(cur()):config.vo
 function clipKey(t,v,rate=config.rate){return JSON.stringify(['kokoro-82m-q8-v1',v,rate,t.trim()])}
 function clipURL(k){return new URL('./__tts_cache__/'+encodeURIComponent(k),location.href).href}
 function remember(k,b){memoryClips.delete(k);memoryClips.set(k,b);while(memoryClips.size>40)memoryClips.delete(memoryClips.keys().next().value)}
-async function diskGet(k){try{if(!('caches' in window))return null;const c=await caches.open(CLIPS),r=await c.match(clipURL(k));return r?await r.blob():null}catch(e){return null}}
-async function diskPut(k,b){if(!("caches" in window))throw Error("Cache Storage unavailable");const c=await caches.open(CLIPS);await c.put(clipURL(k),new Response(b,{headers:{"Content-Type":"audio/wav"}}))}
+async function diskGet(k){try{if(!('caches' in window))return null;const c=await caches.open(CLIPS),r=await c.match(clipURL(k));if(r)return await r.blob();const alt=await compatibleAudioKey(k);if(!alt||alt===k)return null;const hit=await c.match(clipURL(alt));return hit?await hit.blob():null}catch(e){return null}}
+async function diskPut(k,b){if(!("caches" in window))throw Error("Cache Storage unavailable");const c=await caches.open(CLIPS);await c.put(clipURL(k),new Response(b,{headers:{"Content-Type":"audio/wav"}}));indexClip(k);if(S?.q?.length&&$("#taskAudio"))refreshTaskAudio()}
 function getClip(t,v,priority=1){
  const rate=config.rate,k=clipKey(t,v,rate);
  if(memoryClips.has(k)){const b=memoryClips.get(k);remember(k,b);return Promise.resolve(b)}
@@ -131,7 +131,7 @@ function clearPreloads(keep=new Set()){
  for(const j of [...jobs.values()])if(![...ttsPool].some(s=>s.job===j)&&j.priority<100&&!(typeof packBusy!=='undefined'&&packBusy&&j.priority===75)&&!keep.has(j.k)){j.cancelled=true;jobs.delete(j.k);j.reject(Error('Preload replaced'))}
  queue=queue.filter(j=>!j.cancelled);
 }
-function cardClips(c){const clips=answerVariants(c).map(s=>answerText(c,s));if(promptLanguage!=="ru")clips.push(taskPrompt(c));return [...new Set(clips)]}
+function cardClips(c){const clips=[answerText(c)];if(promptLanguage!=="ru")clips.push(taskPrompt(c));return [...new Set(clips)]}
 function prepareWindow(){
  prioritizeLessonAudio();
  if(config.engine!=='kokoro'||!S?.q.length){clearPreloads();return}
