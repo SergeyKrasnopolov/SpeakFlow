@@ -103,3 +103,7 @@ main>.card,main>details{display:block;width:100%;min-width:0;max-width:100%;box-
 
 
 .name-fields>input{flex:2 1 0}.name-fields>select{flex:1 1 0}.name-list{margin-top:12px}.name-item{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);min-width:0}.name-item>div{flex:1;min-width:0;overflow-wrap:anywhere;display:grid;gap:3px}.name-item small{color:var(--mut);font-size:12px}.name-action{flex:0 0 42px;height:42px;border:1px solid var(--line);border-radius:11px;background:transparent;color:var(--tx);font:inherit;font-size:21px;cursor:pointer}.name-remove{color:var(--mut)}#nameStatus:not(:empty){margin-top:8px}#nameCancel[hidden]{display:none}
+
+.pack-export-result{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:14px;display:grid;gap:8px}.pack-export-result[hidden]{display:none}.pack-part-list{display:grid;gap:6px}.pack-export-result .btn{width:100%;white-space:normal;overflow-wrap:anywhere}
+
+.pack-download-retry{display:block;text-align:center;text-decoration:none;box-sizing:border-box}
