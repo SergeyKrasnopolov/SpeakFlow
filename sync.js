@@ -59,8 +59,22 @@ function sfMerge(local,remote,base){
  out.lex=[...lex.values()];const indices=new Map([...lex.keys()].map((k,i)=>[k,i]));
  out.cards=[];out.alt={};
  for(const [k,c] of cards){const lk=JSON.parse(k)[1],lx=indices.get(lk);if(lx===undefined)continue;out.cards.push({...c,lx});const variants=[...new Set([...(l.alt.get(k)||[]),...(r.alt.get(k)||[])])];if(variants.length)out.alt[[c.k,lx,c.t,c.y].join('|')]=variants}
- out.names={he:[...new Set([...local.names.he,...remote.names.he])],she:[...new Set([...local.names.she,...remote.names.she])]};
+ out.names=sfMergeNames(local.names,remote.names,base?.names,conflicts);
  return {state:sfShared(out),conflicts}
+}
+function sfMergeNames(local,remote,base,conflicts=[]){
+ const map=names=>{const m=new Map();for(const g of ['he','she'])for(const n of names?.[g]||[]){const k=nameKey(n),v=m.get(k)||{};v[g]=n;m.set(k,v)}return m};
+ const l=map(local),r=map(remote),b=map(base),out={he:[],she:[]};
+ for(const k of new Set([...l.keys(),...r.keys(),...b.keys()])){
+  const x=l.get(k),y=r.get(k),z=b.get(k);let v;
+  if(sfSame(x,y))v=x;
+  else if(base&&sfSame(x,z))v=y;
+  else if(base&&sfSame(y,z))v=x;
+  else if(!base&&(!x||!y))v=x||y;
+  else{conflicts.push('имя: '+k);v=x||y}
+  if(v)for(const g of ['he','she'])if(v[g])out[g].push(v[g]);
+ }
+ return out
 }
 function sfBase(meta){try{const b=JSON.parse(meta.base);return sfValid(b)?sfShared(b):null}catch(e){return null}}
 function sfLocalPrefs(){return {audio:JSON.parse(JSON.stringify(config)),table:D.table}}
@@ -106,7 +120,7 @@ async function sfSync(force=false){
    if(!sfSafe()){sfStatus('Новые данные · объединю после урока');return}
    const remote=sfShared(row.state);
    if(base&&sfSame(local,base)){sfRecord(id,row,remote);sfApplyShared(remote);sfStatus('Синхронизировано ✓');return}
-   if(!base&&!local.cards.some(c=>c.e||c.s==='l')&&!local.lex.some(l=>l.own)&&!Object.keys(local.alt).length){sfRecord(id,row,remote);sfApplyShared(remote);sfStatus('Синхронизировано ✓');return}
+   if(!base&&!local.cards.some(c=>c.e||c.s==='l')&&!local.lex.some(l=>l.own)&&!Object.keys(local.alt).length&&sfSame(local.names,{he:["Tom","Sasha"],she:["Sara","Susan"]})){sfRecord(id,row,remote);sfApplyShared(remote);sfStatus('Синхронизировано ✓');return}
    const merged=sfMerge(local,remote,base);
    if(merged.conflicts.length){sfShowConflict(row);return}
    if(!sfValid(merged.state))throw Error('Не удалось безопасно объединить карточки');
@@ -152,3 +166,4 @@ function accountSettings(){
 window.addEventListener('online',()=>{if(sfUser)sfSync(true);else sfConnect().catch(()=>{})});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&sfUser)sfSync(false)});
 setTimeout(()=>{if(navigator.onLine)sfConnect().catch(()=>{})},0);
+

@@ -44,11 +44,13 @@ function prioritizeLessonAudio(){
 function renderTtsPool(){const el=$('#ttsPoolStatus');if(el)el.textContent='Потоки: '+[...ttsPool].filter(s=>s.job).length+' / '+poolLimit()+(poolCap<ttsThreads()?' · ограничено до '+poolCap+' после сбоя':'')+' · очередь '+queue.length}
 function trimPool(){const max=poolLimit();for(const slot of [...ttsPool].reverse()){if(ttsPool.size<=max)break;if(!slot.job){slot.worker.terminate();ttsPool.delete(slot)}}}
 
-const FEEDBACK=['Correct.','Not quite.','Try again, or say next.','The answer is.','Try again.','Say your answer first.'];
+const FEEDBACK=['Correct.','Incorrect.','The answer is.','Say your answer first.','Not quite.','Try again.','Try again, or say next.'];
 const CHARACTER_NAMES={he:['Tom','James Wilson','Daniel','Michael Brown','Oliver','David Miller'],she:['Sara','Emma Wilson','Susan','Olivia Brown','Alice','Emily Miller']};
 function characterName(c){
  if(c.dlg||['whoSubject','possessiveSubject','nameQuestion'].includes(Lx(c)?.kind)||!CHARACTER_NAMES[c.k])return '';
- const list=[...new Set([...(D.names[c.k]||[]),...CHARACTER_NAMES[c.k]].map(x=>String(x).trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en'));
+ const own=D.names[c.k]||[],other=D.names[c.k==='he'?'she':'he']||[],blocked=new Set(other.map(nameKey)),uniq=new Map();
+ for(const x of [...own,...CHARACTER_NAMES[c.k].filter(n=>!blocked.has(nameKey(n)))])if(String(x).trim()&&!uniq.has(nameKey(x)))uniq.set(nameKey(x),String(x).trim());
+ const list=[...uniq.values()].sort((a,b)=>a.localeCompare(b,'en'));
  return list.length?list[hash(key(c))%list.length]:'';
 }
 function answerVariants(c){
@@ -143,12 +145,15 @@ function prepareWindow(){
 async function warmAudio(){const el=$('#audioStatus');if(config.engine!=='kokoro'){if(el)el.textContent='Выбери Kokoro в настройках.';return}if(el)el.textContent='Подготовка модели…';try{await getClip('Correct.',activeVoice(),100);if(el?.isConnected)el.textContent='Kokoro готов ✓'}catch(e){if(el?.isConnected)el.textContent='Kokoro не загрузился. Проверь интернет.'}}
 function say(t,cb,v=activeVoice()){
  cancelAudio();const epoch=audioEpoch;let finished=false;
- const done=()=>{if(finished||epoch!==audioEpoch)return;finished=true;cb?.()};
- const fallback=()=>{if(epoch===audioEpoch)systemSay(t,v,done,config.engine!=='system')};
+ let fallbackStarted=false,generationTimer=null;
+ const done=()=>{if(finished||epoch!==audioEpoch)return;finished=true;clearTimeout(generationTimer);cb?.()};
+ const fallback=()=>{if(epoch!==audioEpoch||finished||fallbackStarted)return;fallbackStarted=true;clearTimeout(generationTimer);systemSay(t,v,done,config.engine!=='system')};
  if(config.engine!=='kokoro'){fallback();return}
  const el=$('#audioStatus'),ml=$('#ml');if(el)el.textContent='Kokoro: подготовка аудио…';if(ml&&S?.hf)ml.textContent='Kokoro: подготовка аудио…';
+ if(localEnglishVoices().length)generationTimer=setTimeout(fallback,8500);
  getClip(t,v,100).then(b=>{
-  if(epoch!==audioEpoch)return;
+  if(epoch!==audioEpoch||fallbackStarted||finished){clearTimeout(generationTimer);return}
+  clearTimeout(generationTimer);
   const url=URL.createObjectURL(b),a=new Audio(url);currentAudio=a;
   const dispose=()=>{URL.revokeObjectURL(url);if(currentAudio===a)currentAudio=null};
   a.onended=()=>{dispose();done()};a.onerror=()=>{dispose();fallback()};
@@ -160,4 +165,5 @@ function saySequence(parts,cb,v){if(config.engine==='kokoro')for(const t of part
 // Boot from the saved route, or safely return from a stale session after reload.
 const initialPath=history.state?.sfPath||['home'];
 if(['session','finish','lesson-settings'].includes(initialPath.at(-1))&&initialPath.length>1){history.back();restoringRoute=true;home();restoringRoute=false}else restoreRoute(initialPath);
+
 

@@ -27,7 +27,7 @@ const run=new Function('localStorage','window','document','clearPreloads','asser
  const n=D.cards.length;ensureCourse(D);assert.equal(D.cards.length,n);
  assert(lessonCards(1).length>400);assert(lessonCards(2).length>200);assert(lessonCards(3).length>100);
  for(const c of D.cards)assert.equal(pick(c,sent(c)).d.bad.length,0);
- const who=D.cards.find(c=>Lx(c).kind==='whoSubject'&&c.t===1);assert.equal(sent(who),'Who helps you?');
+ const whoCard=D.cards.find(c=>Lx(c).kind==='whoSubject'&&c.t===1);assert.equal(sent(whoCard),'Who helps you?');
  const name=D.cards.find(c=>Lx(c).kind==='nameQuestion');assert.equal(sent(name),'What is her name?');
  const would=D.cards.find(c=>Lx(c).kind==='wouldLike'&&c.k==='I'&&c.y===0);assert.equal(sent(would),'I would like to travel.');
  return true;
@@ -35,3 +35,4 @@ const run=new Function('localStorage','window','document','clearPreloads','asser
 assert(run(localStorage,{}, {querySelectorAll:()=>[]},()=>{},assert));
 assert(!app.includes('id="bufferStatus"'));assert(app.includes('restartSpeech'));
 console.log('PASS: prompt language, nine supplementary it cards, optional matching time markers, grammatical errors, and retry UI');
+
