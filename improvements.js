@@ -44,7 +44,7 @@ function prioritizeLessonAudio(){
 function renderTtsPool(){const el=$('#ttsPoolStatus');if(el)el.textContent='Потоки: '+[...ttsPool].filter(s=>s.job).length+' / '+poolLimit()+(poolCap<ttsThreads()?' · ограничено до '+poolCap+' после сбоя':'')+' · очередь '+queue.length}
 function trimPool(){const max=poolLimit();for(const slot of [...ttsPool].reverse()){if(ttsPool.size<=max)break;if(!slot.job){slot.worker.terminate();ttsPool.delete(slot)}}}
 
-const FEEDBACK=['Correct.','Incorrect.','The answer is.','Say your answer first.','Not quite.','Try again.','Say next to continue, or try again.'];
+const FEEDBACK=['Correct.',...retryPrompts,...answerPrompts,'The answer is.','Say your answer first.','Say next to continue, or try again.'];
 const CHARACTER_NAMES={he:['Tom','James Wilson','Daniel','Michael Brown','Oliver','David Miller'],she:['Sara','Emma Wilson','Susan','Olivia Brown','Alice','Emily Miller']};
 function characterName(c){
  if(c.dlg||['whoSubject','possessiveSubject','nameQuestion'].includes(Lx(c)?.kind)||!CHARACTER_NAMES[c.k])return '';
@@ -140,7 +140,7 @@ function prepareWindow(){
  const voices=new Set(cards.map(cardVoice));for(const v of voices)FEEDBACK.forEach(t=>keep.add(clipKey(t,v)));
  clearPreloads(keep);
  cards.forEach((c,i)=>{const v=cardVoice(c);cardClips(c).forEach((t,j)=>getClip(t,v,i===0?90-j:40-i*3-j).catch(()=>{}))});
- for(const v of voices)FEEDBACK.forEach((t,i)=>getClip(t,v, i<2?65-i:10-i).catch(()=>{}));
+ for(const v of voices)FEEDBACK.forEach((t,i)=>getClip(t,v, i===0?65:20-i).catch(()=>{}));
 }
 async function warmAudio(){const el=$('#audioStatus');if(config.engine!=='kokoro'){if(el)el.textContent='Выбери Kokoro в настройках.';return}if(el)el.textContent='Подготовка модели…';try{await getClip('Correct.',activeVoice(),100);if(el?.isConnected)el.textContent='Kokoro готов ✓'}catch(e){if(el?.isConnected)el.textContent='Kokoro не загрузился. Проверь интернет.'}}
 function say(t,cb,v=activeVoice()){
