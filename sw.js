@@ -1,5 +1,5 @@
-const CACHE='speakflow-v3.0.19';
-const CORE=["./","./index.html","./style.css?v=3.0.19","./course.js?v=3.0.19","./app.js?v=3.0.19","./audio.js?v=3.0.19","./updates.js?v=3.0.19","./sync.js?v=3.0.19","./offline.js?v=3.0.19","./improvements.js?v=3.0.19","./tts-worker.js","./ru-tts-worker.js?v=3.0.19","./vendor/supertonic-helper.js","./vendor/supertonic.LICENSE","./asr-worker.js?v=3.0.19","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
+const CACHE='speakflow-v3.0.20';
+const CORE=["./","./index.html","./style.css?v=3.0.20","./course.js?v=3.0.20","./app.js?v=3.0.20","./audio.js?v=3.0.20","./updates.js?v=3.0.20","./sync.js?v=3.0.20","./offline.js?v=3.0.20","./improvements.js?v=3.0.20","./tts-worker.js","./ru-tts-worker.js?v=3.0.20","./vendor/supertonic-helper.js","./vendor/supertonic.LICENSE","./asr-worker.js?v=3.0.20","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE.map(path=>new Request(new URL(path,self.registration.scope),{cache:"reload"}))))));
 self.addEventListener('message',e=>{if(e.data?.type==='SF_ACTIVATE')e.waitUntil(self.skipWaiting())});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('speakflow-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
