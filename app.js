@@ -379,7 +379,12 @@ function pick(c,v){if(c.dlg){const A=build(c.t,0,"I",Lx(c)),B=build(c.t,1,"I",Lx
 function check(silent=false){if(!silent&&finishSpeechForCheck())return;if(S.hf&&!silent){hfJudge(S.tok);return}const c=cur(),v=visibleSpeech($("#in").value);$("#in").value=v;if(!v.trim()||S.mode=="ok")return;stopRec();
  const{sx,d}=pick(c,v),fb=$("#fb"),al=(D.alt[key(c)]||[]).includes(norm(v));
  if(!d.bad.length||al){if(S.tries==0&&c.st!="bad"){c.st="ok";if(S.m=="lesson")c.s="l"}S.mode="ok";fb.innerHTML=`<div class="msg ok">Верно ✓</div>`+chips(sx)+variantButtons(c,sx);if(!silent){const session=S,tok=S.tok;saySequence(["Correct.",al?v:answerText(c,sx)],()=>{if(S===session&&S.tok===tok&&cur()===c&&S.mode==='ok'){clearWrongAdvance();wrongTimer=setTimeout(()=>{if(S===session&&S.tok===tok&&cur()===c&&S.mode==='ok'&&$('#in'))next()},500)}},cardVoice(c))}}
- else{S.tries++;S.mode="wrong";if(c.st!="bad"){c.st="bad";c.e++;if(S.m=="exam"&&c.s=="l")c.s="a"}fb.innerHTML=`<div class="msg bad">${S.tries===1?'Неправильно. Попробуй ещё раз.':'Повтори образец или переходи дальше.'}</div><div class="mk">Твой ответ · ${esc(v)}</div>`+(S.tries>1?chips(sx):'');if(!silent){saySequence(retryFeedback(c,sx),null,cardVoice(c));focusDesktopAnswer();if(document.activeElement===$("#in"))$("#in").select()}}
+ else{
+  S.tries++;
+  // Only a second failed submission opens the answer and advance controls.
+  S.mode=S.tries===1?'ask':'wrong';
+  $('#in').value='';
+  if(c.st!="bad"){c.st="bad";c.e++;if(S.m=="exam"&&c.s=="l")c.s="a"}fb.innerHTML=`<div class="msg bad">${S.tries===1?'Попытка 2 из 2 · Произнеси или напиши предложение ещё раз.':'Повтори образец или переходи дальше.'}</div><div class="mk">Твой ответ · ${esc(v)}</div>`+(S.tries>1?chips(sx):'');if(!silent){saySequence(retryFeedback(c,sx),null,cardVoice(c));focusDesktopAnswer()}}
  save();acts();prog()}
 function reveal(){const c=cur(),sx=c.dlg?build(c.t,0,"I",Lx(c)):sl(c);if(S.hf){stopRec();hfCommand('show',S.tok);return}$("#fb").innerHTML=`<div class="msg">Образец (нажми — услышишь), потом повтори вслух:</div>`+chips(sx)+variantButtons(c,sx);saySequence(feedbackAnswers(c,sx),null,cardVoice(c));$("#in").value=""}
 function skip(){S.q.push(S.q.shift());card()}
