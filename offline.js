@@ -17,7 +17,7 @@ async function prepareSelectedAsr(){
 }
 function renderAsr(){const el=$('#asrStatus'),bar=$('#asrProgress');if(el)el.textContent=asrStatus;if(bar)bar.value=asrPercent}
 function asrFail(e){if(asrWorker)asrWorker.terminate();asrWorker=null;asrPrepared=false;for(const j of asrJobs.values()){clearTimeout(j.timer);j.reject(e)}asrJobs.clear()}
-function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=3.0.21',location.href),{type:'module'});
+function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=3.0.22',location.href),{type:'module'});
  asrWorker.onerror=e=>asrFail(Error(e.message||'Whisper worker error'));
  asrWorker.onmessage=e=>{const m=e.data;if(m.type==='progress'){if(m.file&&m.total>0)asrFiles.set(m.file,[m.loaded||0,m.total]);const a=[...asrFiles.values()];if(a.length)asrPercent=Math.min(99,Math.round(a.reduce((s,x)=>s+x[0],0)/a.reduce((s,x)=>s+x[1],0)*100));asrStatus='Whisper: '+(m.file||m.status||'подготовка')+' · '+asrPercent+'%';renderAsr();return}
  const j=asrJobs.get(m.id);if(!j)return;clearTimeout(j.timer);asrJobs.delete(m.id);m.error?j.reject(Error(m.error)):j.resolve(m)};
@@ -34,7 +34,7 @@ function validCapture(c){return localCapture===c&&c.gen===localGeneration&&(!c.h
 function localLabel(s){const el=$('#ml');if(el)el.textContent=s}
 function drainLocal(c){if(c.busy||!validCapture(c)||!c.queue.length)return;c.busy=true;window.sfAsrBusy=true;const x=c.queue.shift();localLabel('Whisper: распознаю… можешь продолжать говорить');
  asrRequest('transcribe',x).then(r=>{if(!validCapture(c))return;let t=String(r.text||'').trim().replace(/\[(?:BLANK_AUDIO|MUSIC|INAUDIBLE)\]/gi,'').trim();if(!t||/^(?:thank you(?: for watching)?|you|bye)[.!?]*$/i.test(t)&&c.lastSpeechMs<300)return;
- const input=$('#in');if(!input)return;if(input.value!==c.shown)c.raw=input.value;const all=[c.raw,t].filter(Boolean).join(' ');c.raw=all;c.shown=visibleSpeech(all);input.value=c.shown;const p=splitCommand(all);if(recognitionCommandAllowed(p.cmd,c.hf)){input.value=p.answer;stopRec();dispatchRecognitionCommand(p.cmd,c.hf,c.tok);return}
+ const input=$('#in');if(!input)return;if(input.value!==c.shown)c.raw=input.value;const all=[c.raw,t].filter(Boolean).join(' ');c.raw=all;c.shown=visibleSpeech(all);updateSpokenAnswer(c.shown);const p=splitCommand(all);if(recognitionCommandAllowed(p.cmd,c.hf)){updateSpokenAnswer(p.answer);stopRec();dispatchRecognitionCommand(p.cmd,c.hf,c.tok);return}
  }).catch(e=>{if(validCapture(c)){if(c.hf)hfPause();else stopRec();localLabel('Whisper: '+String(e.message||e))}}).finally(()=>{c.busy=false;window.sfAsrBusy=false;if(validCapture(c)){if(c.queue.length){drainLocal(c);return}if(c.finishing){finishLocalCapture(c)}else localLabel(c.hf?speechHint():'Whisper · слушаю…')}pump()});
 }
 function flushLocal(c){if(c.frames.length&&c.speechMs>=180){const a=downsample(c.frames,c.ctx.sampleRate);c.lastSpeechMs=c.speechMs;if(c.queue.length<8)c.queue.push(a);else{const old=c.queue.pop(),combined=new Float32Array(old.length+a.length);combined.set(old);combined.set(a,old.length);c.queue.push(combined)}}c.frames=[];c.speechMs=0;c.quiet=0;c.started=false;drainLocal(c)}
@@ -42,7 +42,7 @@ async function startLocalRecognition(tok,hf){if(!hf)cancelAudio();stopRec();cons
  let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});if(gen!==localGeneration){stream.getTracks().forEach(t=>t.stop());return}
  const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC();await ctx.resume();if(gen!==localGeneration){stream.getTracks().forEach(t=>t.stop());ctx.close();return}
  const source=ctx.createMediaStreamSource(stream),node=ctx.createScriptProcessor(2048,1,1),mute=ctx.createGain();mute.gain.value=0;
- const c={gen,tok,hf,stream,ctx,source,node,mute,frames:[],pre:[],queue:[],started:false,speechMs:0,quiet:0,busy:false,finishing:false,lastSpeechMs:0,lastVoice:0,heard:false,raw:$('#in')?.value.trim()||'',shown:$('#in')?.value||''};localCapture=c;localStarting=false;
+ const c={gen,tok,hf,stream,ctx,source,node,mute,frames:[],pre:[],queue:[],started:false,speechMs:0,quiet:0,busy:false,finishing:false,lastSpeechMs:0,lastVoice:0,heard:false,raw:speechBase(),shown:$('#in')?.value||''};localCapture=c;localStarting=false;
  node.onaudioprocess=e=>{if(!validCapture(c)||c.finishing)return;const f=new Float32Array(e.inputBuffer.getChannelData(0));let energy=0;for(const v of f)energy+=v*v;const ms=f.length/ctx.sampleRate*1000,rms=Math.sqrt(energy/f.length),loud=rms>0.012,now=performance.now();
  if(loud){c.heard=true;c.lastVoice=now}
  if(now-meterAt>80){meterAt=now;micVisual(loud?'speech':c.busy?'processing':'listening',Math.min(1,rms*8))}
@@ -92,17 +92,17 @@ async function prepareVosk(){
 function voskText(c){return [c.raw,c.partial].filter(Boolean).join(' ').trim()}
 function showVosk(c,final=false){
  if(!validCapture(c))return;const text=voskText(c),input=$('#in');if(!input)return;
- c.shown=visibleSpeech(text);input.value=c.shown;clearTimeout(c.commandTimer);
+ c.shown=visibleSpeech(text);updateSpokenAnswer(c.shown);clearTimeout(c.commandTimer);
  const p=splitCommand(text);
  if(recognitionCommandAllowed(p.cmd,c.hf)){
-  const execute=()=>{if(!validCapture(c)||voskText(c)!==text)return;input.value=p.answer;const hf=c.hf,tok=c.tok;stopRec();dispatchRecognitionCommand(p.cmd,hf,tok)};
+  const execute=()=>{if(!validCapture(c)||voskText(c)!==text)return;updateSpokenAnswer(p.answer);const hf=c.hf,tok=c.tok;stopRec();dispatchRecognitionCommand(p.cmd,hf,tok)};
   if(final)execute();else if(p.cmd==='check')c.commandTimer=setTimeout(()=>{if(validCapture(c)&&voskText(c)===text)finishVosk(c,true)},220);
  }
 }
 function finishVosk(c,checkAfter){
  if(!validCapture(c))return;c.checkAfter=!!(c.checkAfter||checkAfter);if(c.finishing)return;c.finishing=true;clearTimeout(c.commandTimer);
  localLabel('Завершаю распознавание…');micVisual('processing');
- const complete=()=>{if(!validCapture(c))return;const text=voskText(c),p=splitCommand(text);$('#in').value=p.cmd?p.answer:visibleSpeech(text);if(recognitionCommandAllowed(p.cmd,c.hf)){const hf=c.hf,tok=c.tok;stopRec();dispatchRecognitionCommand(p.cmd,hf,tok)}else finishLocalCapture(c)};
+ const complete=()=>{if(!validCapture(c))return;const text=voskText(c),p=splitCommand(text);updateSpokenAnswer(p.cmd?p.answer:visibleSpeech(text));if(recognitionCommandAllowed(p.cmd,c.hf)){const hf=c.hf,tok=c.tok;stopRec();dispatchRecognitionCommand(p.cmd,hf,tok)}else finishLocalCapture(c)};
  c.finishTimer=setTimeout(complete,1500);
  try{if(typeof c.vosk.retrieveFinalResult==='function')c.vosk.retrieveFinalResult()}catch(e){}
 }
@@ -118,7 +118,7 @@ async function startVosk(tok,hf){
   if(gen!==localGeneration){stream.getTracks().forEach(t=>t.stop());ctx.close();return}
   recognizer=new voskModel.KaldiRecognizer(ctx.sampleRate);
   const source=ctx.createMediaStreamSource(stream),node=ctx.createScriptProcessor(4096,1,1),mute=ctx.createGain();mute.gain.value=0;
-  const c={gen,tok,hf,stream,ctx,source,node,mute,vosk:recognizer,raw:$('#in')?.value.trim()||'',partial:'',lastVoice:performance.now(),heard:false,finishing:false};localCapture=c;localStarting=false;
+  const c={gen,tok,hf,stream,ctx,source,node,mute,vosk:recognizer,raw:speechBase(),partial:'',lastVoice:performance.now(),heard:false,finishing:false};localCapture=c;localStarting=false;
   recognizer.on('error',m=>{if(validCapture(c)){stopRec();if(hf)hfPause();localLabel('Vosk: '+String(m.error||'ошибка распознавания'))}});
   recognizer.on('partialresult',m=>{if(!validCapture(c))return;c.partial=String(m.result?.partial||'').trim();showVosk(c)});
   recognizer.on('result',m=>{if(!validCapture(c))return;const t=String(m.result?.text||'').trim();if(t)c.raw=[c.raw,t].filter(Boolean).join(' ');c.partial='';showVosk(c,true);if(validCapture(c)&&c.finishing)finishLocalCapture(c)});
@@ -145,7 +145,7 @@ function synthesizeRussian(t,v,rate){
  return new Promise((resolve,reject)=>{
   try{
    if(!ruWorker){
-    const w=new Worker(new URL('./ru-tts-worker.js?v=3.0.21',location.href),{type:'module'});ruWorker=w;
+    const w=new Worker(new URL('./ru-tts-worker.js?v=3.0.22',location.href),{type:'module'});ruWorker=w;
     w.onerror=e=>closeRuWorker(Error(e.message||'Russian TTS worker failed'));
     w.onmessage=e=>{if(ruWorker!==w)return;const m=e.data;if(m.type==='progress'){if(packBusy)packStatus(m.message+' · '+packReady+'/'+packTotal);return}
      const j=ruJob;if(!j||m.id!==j.id)return;clearTimeout(j.timer);ruJob=null;
@@ -402,3 +402,4 @@ async function importPack(files){
  }catch(e){packStatus((run!==packRun?'Импорт отменён':'Импорт: '+e.message)+' · добавлено '+added+' · уже было '+duplicates)}
  finally{packBusy=false;renderPack();if(complete)await scanPack();else showLibrary()}
 }
+

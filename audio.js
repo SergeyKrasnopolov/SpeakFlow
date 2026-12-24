@@ -21,8 +21,8 @@ function micVisual(state,level=null){const el=$('#micMeter');if(!el)return;el.da
 function beginMicTurn(){micTurn=true;micSpeaking=false;clearVoicePause();micVisual('starting');prioritizeLessonAudio()}
 function endMicTurn(){micTurn=false;micSpeaking=false;clearVoicePause();micVisual('off');setTimeout(()=>pump(),0)}
 function armBrowserPause(tok){
- if(!pauseEnabled()||!micTurn||micSpeaking||!S?.hf||S.tok!==tok||!$('#in')?.value.trim())return;
- clearVoicePause();pauseTimer=setTimeout(()=>{pauseTimer=null;if(!micTurn||micSpeaking||!S?.hf||S.tok!==tok||!$('#in')?.value.trim())return;if(rec?.sfFinish)rec.sfFinish(true);else hfJudge(tok)},voicePrefs.pause*1000)
+ if(!pauseEnabled()||!micTurn||micSpeaking||!S?.hf||S.retryDraft||S.tok!==tok||!$('#in')?.value.trim())return;
+ clearVoicePause();pauseTimer=setTimeout(()=>{pauseTimer=null;if(!micTurn||micSpeaking||!S?.hf||S.retryDraft||S.tok!==tok||!$('#in')?.value.trim())return;if(rec?.sfFinish)rec.sfFinish(true);else hfJudge(tok)},voicePrefs.pause*1000)
 }
 
 function storeAudio(){cancelAudio();clearPreloads();D.audio=config;save();refreshTaskAudio();scanPack()}
@@ -32,7 +32,7 @@ function localEnglishVoices(){try{return speechSynthesis.getVoices().filter(v=>v
 function refreshEngineLabels(){
  const t=$('#summary-tts');if(t)t.textContent=({kokoro:'Kokoro · локальная модель',local:'Только локальные голоса',system:'Системный · возможна сеть'}[config.engine]||'Системный');
  const a=$('#summary-asr');if(a)a.textContent=({vosk:'Vosk · потоковый offline',whisper:'Whisper Tiny',base:'Whisper Base',native:'Браузер · локально',system:'Браузер · быстрый online'}[asrEngine()]);
- const u=$('#summary-updates');if(u)u.textContent='v3.0.21';
+ const u=$('#summary-updates');if(u)u.textContent='v3.0.22';
  const v=$('#localVoiceStatus');if(v){v.hidden=config.engine!=='local';const n=localEnglishVoices().length;v.textContent=n?'Локальных английских голосов: '+n:'Нет локального английского голоса. Установи его в настройках устройства.'}
 }
 try{speechSynthesis.addEventListener('voiceschanged',()=>{if($('#engine'))refreshEngineLabels()})}catch(e){}
@@ -73,7 +73,7 @@ function toggleQuickSettings(){const p=$('#lessonQuick');if(p?.hidden)openQuickS
 
 function audioControlsMarkup(){return `<div class="card">${promptLanguageSelect()}${normalPromptControl()}</div><details class="card audio-panel" data-section="tts" ${audioOpen.has('tts')?'open':''} ontoggle="rememberAudioSection(this)"><summary><span><b>Озвучивание</b><small id="summary-tts"></small></span><i></i></summary><div class="audio-panel-content"><label class="fld">Движок<select id="engine" onchange="config.engine=this.value;storeAudio();refreshEngineLabels()"><option value="kokoro">Kokoro · локальная модель</option><option value="local">Системный · только локальные голоса</option><option value="system">Системный · возможна сеть</option></select></label><p id="localVoiceStatus" class="mk" hidden></p><p class="sub">Kokoro требует начальной загрузки модели. Резервный голос — только локальный.</p><label class="fld">Голос<select id="voice" onchange="config.voice=this.value;storeAudio()"><option value="mix">Смешанный</option><option value="female">Женский</option><option value="male">Мужской</option></select></label><label class="fld">Скорость<select id="rate" onchange="config.rate=Number(this.value);storeAudio()"><option value="0.75">Медленно</option><option value="0.9">Умеренно</option><option value="1">Обычно</option></select></label><button class="btn" style="margin-top:12px" onclick="speak('Take your time. Check my answer when you are ready.')">Проверить голос</button><button class="btn g" style="margin-top:8px" onclick="warmAudio()" >Подготовить Kokoro</button><label class="fld">Параллельная генерация Kokoro<select id="ttsThreads" onchange="setTtsThreads(this.value)"><option value="1">1 · экономный</option><option value="2">2 · телефон</option><option value="4">4 · быстрый</option><option value="8">8 · мощный ПК</option><option value="12">12 · экспериментально</option></select></label><p class="mk">Параллельная генерация работает между ответами и при подготовке аудиопакетов. При записи речи новые задачи Kokoro не запускаются.</p><div class="mk" id="ttsPoolStatus" role="status"></div><div class="mk" id="audioStatus" role="status" aria-live="polite"></div></div></details><details class="card audio-panel" data-section="asr" ${audioOpen.has('asr')?'open':''} ontoggle="rememberAudioSection(this)"><summary><span><b>Распознавание речи</b><small id="summary-asr"></small></span><i></i></summary><div class="audio-panel-content"><label class="fld">Движок<select id="asrEngine" onchange="setAsrEngine(this.value);refreshEngineLabels()"><option value="system">Браузер · быстрый online</option><option value="vosk">Vosk · потоковый offline (тест)</option><option value="whisper">Whisper Tiny English · offline</option><option value="base">Whisper Base English · offline</option><option value="native">Браузер · локальное распознавание</option></select></label><p class="sub">Браузер — быстрый старт без моделей. Vosk — потоковый локальный движок, требуется загрузка около 40 МБ. Whisper распознаёт фрагментами.</p><label class="fld">Проверять ответ<select id="voiceMode" onchange="setVoicePref('mode',this.value)"><option value="command">По голосовой команде</option><option value="pause">После паузы</option><option value="both">Команда или пауза</option></select></label><label class="fld">Команда (одно английское слово)<input id="voiceWord" type="text" list="voiceWords" maxlength="20" autocapitalize="none" autocomplete="off" spellcheck="false" onchange="setVoicePref('word',this.value)"><datalist id="voiceWords"><option value="check"><option value="done"><option value="verify"></datalist></label><label class="fld">Длительность паузы: <span id="voicePauseLabel"></span><input id="voicePause" type="range" min="1" max="6" step="0.5" oninput="setVoicePref('pause',this.value)"></label><p class="mk">Автопроверка после паузы действует в режиме без рук и только после появления ответа. Команды Repeat / Repeat please повторяют задание, Pause выключает микрофон до продолжения.</p><button class="btn g" onclick="prepareSelectedAsr()">Загрузить / проверить движок</button><progress id="asrProgress" max="100" value="0" style="width:100%;margin-top:8px"></progress><p class="mk" id="asrStatus" role="status"></p></div></details><details class="card audio-panel" data-section="packs" ${audioOpen.has('packs')?'open':''} ontoggle="rememberAudioSection(this)"><summary><span><b>Аудиопакеты · EN / RU</b><small id="summary-packs"></small></span><i></i></summary><div class="audio-panel-content"><p class="sub">Пакет охватывает задания выбранного режима и ответы. Экспорт переносит всю аудиотеку.</p><button class="btn" type="button" onclick="generateEnglishPack()">Озвучить недостающие · Kokoro (EN)</button><label class="fld">Генерация<select id="packScope" onchange="setPackScope(this.value)"><option value="all">Русский + English</option><option value="en">English · Kokoro (ответы и задания)</option><option value="ru">Русский · Supertonic 3 (задания)</option></select></label><p class="mk">Русская модель: ~400 МБ, рекомендуется ПК. <a href="https://huggingface.co/Supertone/supertonic-3" target="_blank" rel="noopener noreferrer">Первоисточник</a> · <a href="https://huggingface.co/Supertone/supertonic-3/blob/feb60dc71302ce7b6144d8e4d514790a6fbf17ca/LICENSE" target="_blank" rel="noopener noreferrer">Open RAIL-M</a>. Готовые русские записи работают без модели.</p><label class="prompt-auto"><input type="checkbox" ${allowRecordedVariants?'checked':''} onchange="variantPref(this.checked)"> Использовать готовую фразу с другим голосом или скоростью</label><div id="packLibrary" class="mk"></div><div id="packStatus" class="mk" role="status"></div><progress id="packProgress" max="100" value="0" style="width:100%;margin-top:8px"></progress><div class="row"><button class="btn" onclick="generatePack()">Сгенерировать выбранное</button><button class="btn g" onclick="cancelPack()">Стоп</button></div><div class="row"><button id="packExportBtn" class="btn g" onclick="exportPack()">Экспорт</button><button id="packImportBtn" class="btn g" onclick="$(\'#packFile\').click()">Импорт</button></div><input id="packFile" type="file" accept=".sfaudio,application/octet-stream" multiple hidden onchange="importPack(this.files);this.value=\'\'"><div id="packExportResult" class="pack-export-result" hidden></div><button class="btn g" style="margin-top:8px" onclick="scanPack()">Проверить готовность</button></div></details>`}
 function initAudioControls(){$('#engine').value=config.engine;$('#voice').value=config.voice;$('#rate').value=String(config.rate);refreshOfflineSettings();refreshEngineLabels();$('#ttsThreads').value=String(ttsThreads());renderTtsPool();refreshVoicePrefs()}
-function audioSettings(){view(`<div class="top"><button class="back" onclick="goBack()">‹</button><span class="tag">Настройки аудио</span></div><div class="card update-compact"><div class="update-copy"><b>Обновления</b><span id="updateStatus" class="mk" role="status">SpeakSkill v3.0.21</span></div><button class="btn g update-check" onclick="window.sfCheckUpdate?.(true)" aria-label="Проверить обновления" title="Проверить обновления"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span>Проверить</span></button></div>${audioControlsMarkup()}`,0,'home','audio');initAudioControls()}
+function audioSettings(){view(`<div class="top"><button class="back" onclick="goBack()">‹</button><span class="tag">Настройки аудио</span></div><div class="card update-compact"><div class="update-copy"><b>Обновления</b><span id="updateStatus" class="mk" role="status">SpeakSkill v3.0.22</span></div><button class="btn g update-check" onclick="window.sfCheckUpdate?.(true)" aria-label="Проверить обновления" title="Проверить обновления"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span>Проверить</span></button></div>${audioControlsMarkup()}`,0,'home','audio');initAudioControls()}
 
 function installApp(){if(deferredInstall){deferredInstall.prompt();deferredInstall=null}else alert('В Chrome: меню ⋮ → Установить приложение / Добавить на главный экран. На iPhone: Safari → Поделиться → На экран «Домой». Требуется опубликованная HTTPS-версия.')}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e});
@@ -150,8 +150,8 @@ function hfRun(){
  const play=()=>{if(!S?.hf||tok!==S.tok)return;$('#ml').textContent='Слушай задание…';const done=()=>{if(S?.hf&&tok===S.tok){S.promptPending=false;hfListen(tok)}};if(promptLanguage!=='ru')say(hfPrompt(),done,v);else speakRussianPrompt(hfPrompt(),done)};
  play();
 }
-function hfRepeat(){if(!S?.hf||S.mode==='ok')return;clearWrongAdvance();if(S.mode==='wrong'){S.mode='ask';$('#in').value='';$('#fb').innerHTML='';acts()}stopRec();hfRun()}
-function hfRetry(){if(!S?.hf||S.mode==='ok')return;clearWrongAdvance();S.mode='ask';acts();cancelAudio();stopRec();S.promptPending=false;$('#in').value='';$('#fb').innerHTML='';hfListen(++S.tok)}
+function hfRepeat(){if(!S?.hf||S.mode==='ok')return;S.editingAnswer=false;clearWrongAdvance();if(S.mode==='wrong'){S.mode='ask';$('#in').value='';$('#fb').innerHTML='';acts()}stopRec();hfRun()}
+function hfRetry(){if(!S?.hf||S.mode==='ok')return;S.editingAnswer=false;S.retryDraft=false;clearWrongAdvance();S.mode='ask';acts();cancelAudio();stopRec();S.promptPending=false;$('#in').value='';$('#fb').innerHTML='';hfListen(++S.tok)}
 const commandPhrases=[
  ['check',['check my answer','check my answers','check one more time','check answer','check the answer','check it']],
  ['repeat',['repeat the question','repeat question','repeat','repead','repiad','say it again','could you repeat','can you repeat']],['retry',['try again','start over','restart','restart recording','start again','clear answer','one more','one more time','once more','record again','redo']],
@@ -192,8 +192,16 @@ function visibleSpeech(t){
   if(activeCommands().some(({cmd,words:p})=>cmd==='check'&&suffix.length<=p.length&&suffix.every((w,i)=>i===suffix.length-1?p[i]?.startsWith(w):p[i]===w)))return t.slice(0,tokens[start].i).trim().replace(/[\s,.;:!?…-]+$/,'');
  }return t.trim();
 }
+// Keep the rejected text visible, but start the next spoken attempt from scratch.
+function speechBase(){return S?.retryDraft?'':($('#in')?.value.trim()||'')}
+function updateSpokenAnswer(text){
+ if(!text.trim()&&S?.retryDraft)return;
+ if(S)S.retryDraft=false;
+ const input=$('#in');if(input&&input.value!==text)input.value=text;
+}
 function hfListen(tok,carry=null){
  if(!S?.hf||tok!==S.tok)return;
+ S.editingAnswer=false;
  $('#mic').onclick=restartSpeech;
  if(isLocalCaptureEngine()){startSelectedLocal(tok,true);return}
  stopRec();beginMicTurn();startBrowserRecognition(tok,true,carry);
@@ -203,19 +211,19 @@ function startBrowserRecognition(tok,hf,carry=null,restarts=0){
  if(!SR){if(hf)hfPause();$('#ml').textContent='Распознавание недоступно — попробуй Chrome';return}
  if(!micTurn)beginMicTurn();
  const r=new SR();rec=r;r.lang='en-US';r.interimResults=true;r.continuous=true;r.maxAlternatives=1;
- let base=carry??$('#in').value.trim(),final='',interim='',ended=false,failed=false,finish=null,commandTimer=null,finishTimer=null,startTimer=null,speechEndTimer=null;
+ let base=carry??speechBase(),final='',interim='',ended=false,failed=false,finish=null,commandTimer=null,finishTimer=null,startTimer=null,speechEndTimer=null;
  const valid=()=>rec===r&&(!hf||S?.hf&&S.tok===tok)&&!!$('#in');
  const raw=()=>[base,final,interim].filter(Boolean).join(' ').trim().replace(/\s+/g,' ');
  const confirmed=()=>[base,final].filter(Boolean).join(' ').trim().replace(/\s+/g,' ');
- const show=()=>{const input=$('#in');if(input){const t=visibleSpeech(raw());if(input.value!==t)input.value=t}};
+ const show=()=>updateSpokenAnswer(visibleSpeech(raw()));
  const dispose=()=>{clearTimeout(commandTimer);clearTimeout(finishTimer);clearTimeout(startTimer);clearTimeout(speechEndTimer)};
  r.sfDispose=dispose;
  const close=()=>{if(ended)return;ended=true;dispose();if(rec===r)rec=null;ron=false;$('#mic')?.classList.remove('rec')};
- const execute=p=>{if(!valid())return;$('#in').value=p.answer;close();endMicTurn();try{r.abort()}catch(e){}dispatchRecognitionCommand(p.cmd,hf,tok)};
+ const execute=p=>{if(!valid())return;updateSpokenAnswer(p.answer);close();endMicTurn();try{r.abort()}catch(e){}dispatchRecognitionCommand(p.cmd,hf,tok)};
  const complete=()=>{
   if(!valid())return;const text=raw(),p=splitCommand(text),shouldCheck=finish==='check';
   if(recognitionCommandAllowed(p.cmd,hf)){execute(p);return}
-  $('#in').value=visibleSpeech(text);close();try{r.abort()}catch(e){}
+  updateSpokenAnswer(visibleSpeech(text));close();try{r.abort()}catch(e){}
   if(shouldCheck){endMicTurn();if(hf)hfJudge(tok);else check();return}
   if(hf&&!finish&&!failed){
    micSpeaking=false;if(final.trim()||interim.trim())armBrowserPause(tok);
@@ -251,10 +259,10 @@ function hfCommand(cmd,tok){if(!S?.hf||tok!==S.tok)return;
  switch(cmd){case 'check':hfJudge(tok);break;case 'repeat':hfRepeat();break;case 'retry':hfRetry();break;case 'pause':hfPause();break;case 'next':if(cur().st==='new'){cur().st='bad';cur().e++;save()}next();break;case 'show':case 'explain':{const c=cur(),answers=feedbackAnswers(c,pick(c,$('#in').value).sx);if(c.st==='new'){c.st='bad';c.e++;save();prog()}$('#fb').innerHTML='<div class="msg">Правильные варианты:</div>'+variantButtons(c,null,true);$('#in').value='';saySequence(['The answer is.',...answers,'Try again.'],()=>{if(S?.hf&&tok===S.tok)hfListen(tok)},cardVoice(c));break}}}
 function hfJudge(tok){
  if(!S?.hf||tok!==S.tok||S.promptPending||S.mode==='ok')return;
- cancelAudio();stopRec();const session=S,c=cur(),v=cardVoice(c),input=$('#in');
+ tok=++S.tok;cancelAudio();stopRec();const session=S,c=cur(),v=cardVoice(c),input=$('#in');
  const current=()=>S===session&&S.hf&&S.tok===tok&&cur()===c;
- input.value=visibleSpeech(input.value);
- if(!input.value.trim()){say('Say your answer first.',()=>{if(current())hfListen(tok)},v);return}
+ if(!S.editingAnswer&&!S.retryDraft)input.value=visibleSpeech(input.value);
+ if(S.retryDraft||!input.value.trim()){say('Say your answer first.',()=>{if(current())hfListen(tok)},v);return}
  const sx=pick(c,input.value).sx,accepted=(D.alt[key(c)]||[]).includes(norm(input.value));
  check(true);
  if(S.mode==='ok'){
@@ -266,3 +274,4 @@ function hfJudge(tok){
   saySequence(parts,()=>{if(current())hfWrongWindow(tok)},v)
  }
 }
+
