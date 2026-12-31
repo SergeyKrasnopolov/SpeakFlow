@@ -17,7 +17,7 @@ async function prepareSelectedAsr(){
 }
 function renderAsr(){const el=$('#asrStatus'),bar=$('#asrProgress');if(el)el.textContent=asrStatus;if(bar)bar.value=asrPercent}
 function asrFail(e){if(asrWorker)asrWorker.terminate();asrWorker=null;asrPrepared=false;for(const j of asrJobs.values()){clearTimeout(j.timer);j.reject(e)}asrJobs.clear()}
-function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=3.0.22',location.href),{type:'module'});
+function getAsrWorker(){if(asrWorker)return asrWorker;asrWorker=new Worker(new URL('./asr-worker.js?v=3.0.24',location.href),{type:'module'});
  asrWorker.onerror=e=>asrFail(Error(e.message||'Whisper worker error'));
  asrWorker.onmessage=e=>{const m=e.data;if(m.type==='progress'){if(m.file&&m.total>0)asrFiles.set(m.file,[m.loaded||0,m.total]);const a=[...asrFiles.values()];if(a.length)asrPercent=Math.min(99,Math.round(a.reduce((s,x)=>s+x[0],0)/a.reduce((s,x)=>s+x[1],0)*100));asrStatus='Whisper: '+(m.file||m.status||'подготовка')+' · '+asrPercent+'%';renderAsr();return}
  const j=asrJobs.get(m.id);if(!j)return;clearTimeout(j.timer);asrJobs.delete(m.id);m.error?j.reject(Error(m.error)):j.resolve(m)};
@@ -134,8 +134,69 @@ async function startVosk(tok,hf){
 
 // Russian prompts use independent cache keys, so older Kokoro packs remain valid.
 const RU_MODEL='supertonic-3-ru-feb60dc-v1';
+const SILERO='silero-v5_6-ru-v1';
+let useSilero=localStorage.getItem('sf-ru-provider')===SILERO;
+function russianControls(){
+ return `<label class="fld">Озвучка русских заданий<select id="ruProvider" onchange="selectRussian(this.value)">
+ <option value="supertonic">Supertonic 3 · в браузере</option>
+ <option value="silero" ${useSilero?'selected':''}>Silero V5.6 · пакет с ПК</option></select></label>
+ <div id="sileroHelp" ${useSilero?'':'hidden'}>
+ <p class="mk">Silero Team · <a href="https://github.com/snakers4/silero-models/blob/master/LICENSE" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>. Только для личной некоммерческой практики. Мужской голос — Айдар, женский — Бая. Без записи прозвучит системный голос.</p>
+ <div class="row"><button class="btn g" onclick="previewSilero('male')">▶ Айдар</button><button class="btn g" onclick="previewSilero('female')">▶ Бая</button></div>
+ <div class="mk" role="status" id="sileroPreview">Для прослушивания импортируй пакет .sfaudio ниже.</div>
+ <p class="mk">1. На ПК скачай генератор. Он содержит тексты заданий, включая твои собственные. Не публикуй файл.</p>
+ <button class="btn g" onclick="downloadSilero(10)">Проба · до 10 фраз</button>
+ <button class="btn" onclick="downloadSilero()">Скачать генератор недостающих фраз</button>
+ <p class="mk">2. В Windows установи Python 3.11 и открой терминал в папке скачивания. Выполни по очереди (укажи имя скачанного файла).</p>
+ <code style="overflow-wrap:anywhere;user-select:text">py -3.11 -m pip install torch numpy omegaconf<br>py -3.11 SpeakSkill-Silero.py</code>
+ <p class="mk">3. Подтверди запуск клавишей Y и Enter. При первом запуске загрузится модель. Перенеси файлы .sfaudio из новой папки SpeakSkill-Silero на телефон, выбери Silero и нажми «Импорт». Для проверки включи задания на русском.</p>
+ </div>`
+}
+async function previewSilero(voice){
+ const label=$('#sileroPreview');
+ cancelAudio();const epoch=audioEpoch;
+ try{
+  await loadClipIndex();
+  const key=[...clipIndex].find(k=>{const [id,v]=JSON.parse(k);return id===SILERO&&v===voice});
+  const blob=key&&await diskGet(key);
+  if(epoch!==audioEpoch||!label.isConnected||!useSilero)return;
+  if(!blob){label.textContent='Для этого голоса пока нет записей. Импортируй пакет Silero.';return}
+  label.textContent=JSON.parse(key)[3];
+  const url=URL.createObjectURL(blob),a=new Audio(url);
+  currentAudio=a;a.playbackRate=config.rate;
+  a.onended=()=>{URL.revokeObjectURL(url);if(currentAudio===a)currentAudio=null};
+  a.onerror=a.onended;
+  await a.play()
+ }catch(e){if(epoch===audioEpoch){cancelAudio();label.textContent='Не удалось прослушать запись.'}}
+}
+function selectRussian(v){
+ if(packBusy){renderPack();return}
+ cancelAudio();useSilero=v==='silero';
+ localStorage.setItem('sf-ru-provider',useSilero?SILERO:RU_MODEL);
+ setPackScope('ru');renderPack();refreshTaskAudio()
+}
+async function downloadSilero(limit){
+ if(packBusy)return;
+ try{
+  const keys=[...packEntries('ru').keys()];
+  await loadClipIndex(true);
+  if(!useSilero)return;
+  const missing=keys.filter(k=>!clipIndex.has(k)).slice(0,limit);
+  if(!missing.length)return packStatus('Все записи Silero уже есть');
+  const response=await fetch('./silero.py?v=3.0.24');
+  const template=await response.text();
+  if(!response.ok||!template.includes('__SPEAKSKILL_KEYS__'))throw Error('Генератор недоступен. Обнови приложение');
+  const bytes=new TextEncoder().encode(JSON.stringify(missing));
+  let raw='';
+  for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384));
+  const file=new Blob([template.replace('__SPEAKSKILL_KEYS__',btoa(raw))],{type:'application/octet-stream'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download='SpeakSkill-Silero.py';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  packStatus('Silero · заданий в генераторе — '+missing.length)
+ }catch(e){packStatus('Silero · '+e.message)}
+}
 let ruWorker=null,ruJob=null,ruSerial=0;
-function ruClipKey(t,v,rate=config.rate){return JSON.stringify([RU_MODEL,v,rate,t.trim()])}
+function ruClipKey(t,v,rate=config.rate){return JSON.stringify([useSilero?SILERO:RU_MODEL,v,useSilero?1:rate,t.trim()])}
 function closeRuWorker(error){
  const job=ruJob;ruJob=null;if(job){clearTimeout(job.timer);job.reject(error||Error('Russian generation stopped'))}
  ruWorker?.terminate();ruWorker=null;
@@ -145,7 +206,7 @@ function synthesizeRussian(t,v,rate){
  return new Promise((resolve,reject)=>{
   try{
    if(!ruWorker){
-    const w=new Worker(new URL('./ru-tts-worker.js?v=3.0.22',location.href),{type:'module'});ruWorker=w;
+    const w=new Worker(new URL('./ru-tts-worker.js?v=3.0.24',location.href),{type:'module'});ruWorker=w;
     w.onerror=e=>closeRuWorker(Error(e.message||'Russian TTS worker failed'));
     w.onmessage=e=>{if(ruWorker!==w)return;const m=e.data;if(m.type==='progress'){if(packBusy)packStatus(m.message+' · '+packReady+'/'+packTotal);return}
      const j=ruJob;if(!j||m.id!==j.id)return;clearTimeout(j.timer);ruJob=null;
@@ -173,7 +234,15 @@ function packEntries(scope=packScope){
  if(scope!=='ru'){for(const v of new Set(cards.map(cardVoice)))for(const t of FEEDBACK)result.set(clipKey(t,v,rate),{t,v,rate,lang:'en'})}
  return result
 }
-function renderPack(){const choice=$('#packScope');if(choice){choice.disabled=packBusy;choice.value=packScope}const el=$('#packStatus'),bar=$('#packProgress');if(el)el.textContent=packMessage;if(bar)bar.value=packTotal?100*packReady/packTotal:0;const s=$('#summary-packs');if(s)s.textContent=packTotal?packReady+' / '+packTotal+' аудиофайлов':'Подготовка и перенос аудио';for(const id of ['packExportBtn','packImportBtn']){const btn=$('#'+id);if(btn)btn.disabled=packBusy}renderPackExport()}
+function renderPack(){
+ const provider=$('#ruProvider');
+ if(provider){
+  provider.value=useSilero?'silero':'supertonic';provider.disabled=packBusy;
+  $('#sileroHelp').hidden=!useSilero;$('#supertonicHelp').hidden=useSilero;
+  $('#generateSelected').hidden=useSilero&&packScope==='ru';
+  $('#generateSelected').textContent=useSilero?'Сгенерировать английские записи':'Сгенерировать выбранное';
+ }
+ const choice=$('#packScope');if(choice){choice.disabled=packBusy;choice.value=packScope}const el=$('#packStatus'),bar=$('#packProgress');if(el)el.textContent=packMessage;if(bar)bar.value=packTotal?100*packReady/packTotal:0;const s=$('#summary-packs');if(s)s.textContent=packTotal?packReady+' / '+packTotal+' аудиофайлов':'Подготовка и перенос аудио';for(const id of ['packExportBtn','packImportBtn']){const btn=$('#'+id);if(btn)btn.disabled=packBusy}renderPackExport()}
 function packStatus(s){packMessage=s;renderPack()}
 // Exact keys for storage and duplicate checks. Playback can reuse matching speech
 // in another voice or speed, but never another language or different wording.
@@ -183,7 +252,7 @@ function speechId(parts){return JSON.stringify([parts[0],parts[3].trim().toLower
 function indexClip(key){
  if(clipIndex.has(key))return;
  let parts;try{parts=JSON.parse(key)}catch{return}
- if(!Array.isArray(parts)||parts.length!==4||typeof parts[3]!=='string'||!['kokoro-82m-q8-v1',RU_MODEL].includes(parts[0]))return;
+ if(!Array.isArray(parts)||parts.length!==4||typeof parts[3]!=='string'||!['kokoro-82m-q8-v1',RU_MODEL,SILERO].includes(parts[0]))return;
  clipIndex.add(key);const id=speechId(parts);if(!speechIndex.has(id))speechIndex.set(id,[]);speechIndex.get(id).push(key)
 }
 async function loadClipIndex(force=false){
@@ -228,7 +297,9 @@ async function scanPack(){
 }
 async function generateEnglishPack(){if(packBusy)return;setPackScope('en');if(config.engine!=='kokoro'){config.engine='kokoro';const el=$('#engine');if(el)el.value='kokoro';storeAudio();refreshEngineLabels()}return generatePack()}
 async function generatePack(){
- if(packBusy)return;const scope=packScope;
+ if(packBusy)return;
+ if(useSilero&&packScope==='ru')return downloadSilero();
+ const scope=useSilero?'en':packScope;
  if(scope!=='ru'&&config.engine!=='kokoro'){packStatus('Для английского выбери Kokoro; либо выбери только русский');return}
  
  const run=++packRun;packScan++;packBusy=true;packExportPlan=null;const entries=[...packEntries(scope)],en=entries.filter(([,x])=>x.lang==='en'),ru=entries.filter(([,x])=>x.lang==='ru');packReady=0;packTotal=entries.length;const start=Date.now();packStatus('Подготовка аудио…');let cursor=0,error=null;
@@ -256,7 +327,7 @@ const packEncoder=new TextEncoder(),packDecoder=new TextDecoder();
 function validPackItem(x){
  if(!x||typeof x.k!=='string')return false;
  let k;try{k=JSON.parse(x.k)}catch(e){return false}
- if(!Array.isArray(k)||k.length!==4||!['kokoro-82m-q8-v1',RU_MODEL].includes(k[0])||!['male','female'].includes(k[1])||![0.75,0.9,1].includes(k[2])||typeof k[3]!=='string'||k[3].length>2000||!Number.isSafeInteger(x.n)||x.n<44||x.n>10*1048576)return false;
+ if(!Array.isArray(k)||k.length!==4||(k[0]===SILERO&&k[2]!==1)||!['kokoro-82m-q8-v1',RU_MODEL,SILERO].includes(k[0])||!['male','female'].includes(k[1])||![0.75,0.9,1].includes(k[2])||typeof k[3]!=='string'||k[3].length>2000||!Number.isSafeInteger(x.n)||x.n<44||x.n>10*1048576)return false;
  return true
 }
 function packHeader(items){
@@ -311,6 +382,8 @@ async function exportPack(){
    if(path.includes(marker)){
     const k=decodeURIComponent(path.split(marker)[1]||''),r=await c.match(req);
     if(k&&r){
+     // Keep personal Silero audio out of the general export.
+     if(k.startsWith('["'+SILERO+'"'))continue;
      // Read one Blob at a time; retain only metadata, never all audio in memory.
      const b=await r.blob();const item={k,n:b.size,req};
      if(validPackItem(item)){const sig=new Uint8Array(await b.slice(0,12).arrayBuffer());if(packDecoder.decode(sig.slice(0,4))==='RIFF'&&packDecoder.decode(sig.slice(8,12))==='WAVE')items.push(item);else invalid++}else invalid++
@@ -398,7 +471,7 @@ async function importPack(files){
     if(packReady%10===0||packReady===packTotal)packTransferProgress('Импорт '+(i+1)+'/'+manifests.length,start,packReady,packTotal)
    }
   }
-  checkPackRun(run);lastImport=(added?'Импорт завершён ✓ · добавлено '+added:'Новых записей нет')+' · уже было '+duplicates;complete=true;packStatus(lastImport)
+  checkPackRun(run);lastImport=(!useSilero&&manifests.some(m=>m.items.some(x=>JSON.parse(x.k)[0]===SILERO))?'Для воспроизведения выбери Silero · ':'')+(added?'Импорт завершён ✓ · добавлено '+added:'Новых записей нет')+' · уже было '+duplicates;complete=true;packStatus(lastImport)
  }catch(e){packStatus((run!==packRun?'Импорт отменён':'Импорт: '+e.message)+' · добавлено '+added+' · уже было '+duplicates)}
  finally{packBusy=false;renderPack();if(complete)await scanPack();else showLibrary()}
 }
